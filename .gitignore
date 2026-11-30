@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.db-shm
+*.db-wal
+backend/data/cache/*.xlsx
+backend/data/cache/*.pdf
+backend/data/cache/*.csv
+backend/data/cache/*.db
+.env

@@ -22,6 +22,7 @@ from .services.monte_carlo_engine import MonteCarloSimulationEngine
 from .services.reporting_engine import ReportingEngine
 from .services.history_engine import HistoryEngine, PlanBOQSnapshot
 from .services.location_engine import LocationEngine
+from .services.database import DatabaseEngine
 
 app = FastAPI(
     title="ApataIQ — Intelligent Construction QS & Real Estate Investment System",
@@ -38,8 +39,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Singleton state store in memory (persisted across sessions)
+# Singleton state store in memory & persistent relational database
 current_inputs = ProjectFinancialInputs()
+db_engine = DatabaseEngine()
 price_engine = MarketPriceEngine()
 drawing_engine = DrawingEngine()
 scheduling_engine = SchedulingEngine()
@@ -47,6 +49,16 @@ procurement_engine = ProcurementEngine()
 reporting_engine = ReportingEngine()
 history_engine = HistoryEngine()
 location_engine = LocationEngine()
+
+# Sync persisted database inputs into runtime singleton on startup
+try:
+    saved_db = db_engine.get_project_inputs(1)
+    if saved_db:
+        for k, v in saved_db.items():
+            if hasattr(current_inputs, k) and v is not None:
+                setattr(current_inputs, k, v)
+except Exception as _e:
+    pass
 
 
 # -------------------------------------------------------------
@@ -160,6 +172,11 @@ def update_project_parameters(payload: UpdateParametersPayload):
         boq = qs.generate_detailed_boq()
         gfa_ratio = (current_inputs.gross_floor_area_m2 / 246.0) if current_inputs.gross_floor_area_m2 > 0 else 1.0
         current_inputs.construction_cost_ghs = round(boq["essential_total_ghs"] * gfa_ratio, 2)
+
+    try:
+        db_engine.update_project_parameters(1, current_inputs.__dict__)
+    except Exception:
+        pass
 
     return {"status": "SUCCESS", "message": "Parameters updated successfully.", "parameters": get_project_parameters()}
 
@@ -566,7 +583,53 @@ def activate_history_revision(revision_id: str):
 
 
 # -------------------------------------------------------------
-# 11. FRONTEND WEB APPLICATION SERVING
+# 11. DATABASE STATUS, RAW TABLES & BACKUP ENDPOINTS
+# -------------------------------------------------------------
+@app.get("/api/database/status")
+def get_database_status():
+    """Return database engine status, schema tables, row counts, and disk size."""
+    return db_engine.get_database_status()
+
+
+@app.get("/api/database/table/{table_name}")
+def get_database_table_rows(
+    table_name: str,
+    limit: int = Query(50, le=500),
+    offset: int = Query(0, ge=0)
+):
+    """Query raw records from any database table (e.g. boq_items, market_prices, procurement_rfqs, projects)."""
+    allowed_tables = {
+        "projects", "project_parameters", "boq_items", "plan_revisions",
+        "market_prices", "procurement_rfqs", "purchase_orders", "schedule_tasks"
+    }
+    if table_name not in allowed_tables:
+        raise HTTPException(status_code=400, detail=f"Table '{table_name}' not accessible. Allowed: {list(allowed_tables)}")
+
+    with db_engine.get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT * FROM {table_name} LIMIT ? OFFSET ?;", (limit, offset))
+        rows = [dict(r) for r in cursor.fetchall()]
+        cursor.execute(f"SELECT COUNT(*) as total FROM {table_name};")
+        total = cursor.fetchone()["total"]
+        return {"table": table_name, "total_records": total, "limit": limit, "offset": offset, "records": rows}
+
+
+@app.post("/api/database/seed")
+def reseed_database():
+    """Reseed all tables with baseline Ghanaian construction dataset."""
+    db_engine.seed_all_modules(project_id=1)
+    return {"status": "SUCCESS", "message": "Database reseeded successfully.", "database": db_engine.get_database_status()}
+
+
+@app.post("/api/database/backup")
+def backup_database():
+    """Create a hot backup of the SQLite database."""
+    dest = db_engine.backup_database()
+    return {"status": "SUCCESS", "message": f"Backup created successfully at {os.path.basename(dest)}", "backup_path": dest}
+
+
+# -------------------------------------------------------------
+# 12. FRONTEND WEB APPLICATION SERVING
 # -------------------------------------------------------------
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 frontend_dir = os.path.join(BASE_DIR, "frontend")

@@ -32,6 +32,7 @@ from app.services.monte_carlo_engine import MonteCarloSimulationEngine
 from app.services.reporting_engine import ReportingEngine
 from app.services.history_engine import HistoryEngine
 from app.services.location_engine import LocationEngine
+from app.services.database import DatabaseEngine
 
 
 # -------------------------------------------------------------
@@ -377,4 +378,66 @@ def test_location_regional_cost_indices():
     assert boq_bolga["essential_total_ghs"] > boq_accra["essential_total_ghs"]
     assert boq_bolga["reconciliation"]["reconciliation_variance_ghs"] == 0.0
     assert boq_accra["reconciliation"]["reconciliation_variance_ghs"] == 0.0
+
+
+def test_database_engine_persistence_and_backup():
+    """Verify relational database creation, table counts, parameter updates, and backups."""
+    import tempfile
+    test_db_path = os.path.join(tempfile.gettempdir(), "test_apataiq.db")
+    if os.path.exists(test_db_path):
+        os.remove(test_db_path)
+
+    try:
+        db = DatabaseEngine(db_path=test_db_path)
+        status = db.get_database_status()
+        assert status["status"] == "ONLINE"
+        assert "SQLite 3" in status["engine"]
+
+        # 1. Project & parameters seeded
+        proj = db.get_project_inputs(1)
+        assert proj["client_name"] == "Augustus Frimpong"
+        assert proj["exchange_rate_ghs_usd"] == 16.00
+
+        # 2. Update parameters
+        db.update_project_parameters(1, {
+            "expected_selling_price_usd": 245000.0,
+            "china_sourcing_enabled": True,
+            "region_id": "ASH",
+            "region_name": "Ashanti"
+        })
+        updated = db.get_project_inputs(1)
+        assert updated["expected_selling_price_usd"] == 245000.0
+        assert updated["china_sourcing_enabled"] is True
+        assert updated["region_id"] == "ASH"
+
+        # 3. Seed all modules & verify row counts
+        db.seed_all_modules(1)
+        status_after = db.get_database_status()
+        counts = status_after["table_counts"]
+        assert counts["projects"] == 1
+        assert counts["boq_items"] >= 30
+        assert counts["market_prices"] >= 20
+        assert counts["procurement_rfqs"] >= 3
+        assert counts["purchase_orders"] >= 3
+        assert counts["schedule_tasks"] >= 10
+
+        # 4. Verify hot backup
+        backup_dir = os.path.join(tempfile.gettempdir(), "apataiq_test_backups")
+        backup_file = db.backup_database(backup_dir=backup_dir)
+        assert os.path.exists(backup_file)
+        assert os.path.getsize(backup_file) > 0
+
+    finally:
+        import gc
+        del db
+        gc.collect()
+        try:
+            if os.path.exists(test_db_path):
+                os.remove(test_db_path)
+            for ext in ["-wal", "-shm"]:
+                if os.path.exists(test_db_path + ext):
+                    os.remove(test_db_path + ext)
+        except OSError:
+            pass
+
 
