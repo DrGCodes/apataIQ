@@ -349,7 +349,7 @@ def test_location_regional_cost_indices():
     # 1. Verify 16 regions are registered
     regions = loc_engine.list_regions()
     assert len(regions) == 16
-    region_codes = {r["code"] for r in regions}
+    region_codes = {r["region_id"] for r in regions}
     assert "GAR" in region_codes and "ASH" in region_codes and "UEA" in region_codes and "NOR" in region_codes
 
     # 2. Baseline check: Greater Accra (AMA)
@@ -357,14 +357,14 @@ def test_location_regional_cost_indices():
     assert gar_factors["material_cost_multiplier"] == 1.000
     assert gar_factors["labour_wage_multiplier"] == 1.000
     assert gar_factors["composite_location_factor"] == 1.000
-    assert gar_factors["statutory_permit_estimate_ghs"] == 45_000.0
+    assert gar_factors["statutory_permit_fee_ghs"] == 45_000.0
 
     # 3. Northern transit check: Upper East (Bolgatanga)
     uea_factors = loc_engine.get_location_factors("UEA", "BOLGA")
     assert uea_factors["material_cost_multiplier"] > 1.20  # Haulage increases imported/manufactured materials by 24%
     assert uea_factors["labour_wage_multiplier"] < 1.00   # Local artisan wages are lower in northern districts
-    assert uea_factors["haulage_distance_tema_km"] > 750
-    assert uea_factors["statutory_permit_estimate_ghs"] < 25_000.0  # District fees lower than Accra
+    assert uea_factors["distance_from_tema_km"] > 750
+    assert uea_factors["statutory_permit_fee_ghs"] < 25_000.0  # District fees lower than Accra
 
     # 4. Verify QS Engine respects location factors and maintains perfect reconciliation
     qs_accra = QuantitySurveyingEngine(region_id="GAR", mmda_id="AMA")
