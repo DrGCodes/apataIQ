@@ -568,14 +568,17 @@ def activate_history_revision(revision_id: str):
 # -------------------------------------------------------------
 # 11. FRONTEND WEB APPLICATION SERVING
 # -------------------------------------------------------------
-# Mount static files for frontend SPA and drawing cache
-if os.path.exists("frontend"):
-    app.mount("/static", StaticFiles(directory="frontend/static"), name="static")
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+frontend_dir = os.path.join(BASE_DIR, "frontend")
+static_dir = os.path.join(frontend_dir, "static")
+index_file = os.path.join(frontend_dir, "index.html")
+
+if os.path.exists(static_dir):
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 @app.get("/")
 def serve_index():
     """Serve main frontend web dashboard."""
-    index_file = "frontend/index.html"
     if os.path.exists(index_file):
         return FileResponse(index_file)
     return {"message": "ApataIQ API is running. Access API docs at /docs"}
