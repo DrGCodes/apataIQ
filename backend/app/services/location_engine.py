@@ -48,7 +48,7 @@ class LocationEngine:
                 distance_from_tema_km=25.0,
                 distance_from_takoradi_km=220.0,
                 material_cost_index=1.00,       # Baseline: direct port access, steel mills & cement factories
-                labour_wage_index=1.05,         # Higher urban artisan daily rate
+                labour_wage_index=1.00,         # Baseline Greater Accra artisan wage schedule
                 equipment_hire_index=1.00,
                 default_selling_price_usd=230000.0,
                 mmdas=[

@@ -21,6 +21,7 @@ from .services.procurement_engine import ProcurementEngine
 from .services.monte_carlo_engine import MonteCarloSimulationEngine
 from .services.reporting_engine import ReportingEngine
 from .services.history_engine import HistoryEngine, PlanBOQSnapshot
+from .services.location_engine import LocationEngine
 
 app = FastAPI(
     title="ApataIQ — Intelligent Construction QS & Real Estate Investment System",
@@ -45,6 +46,7 @@ scheduling_engine = SchedulingEngine()
 procurement_engine = ProcurementEngine()
 reporting_engine = ReportingEngine()
 history_engine = HistoryEngine()
+location_engine = LocationEngine()
 
 
 # -------------------------------------------------------------
@@ -87,7 +89,12 @@ def get_project_parameters():
         "painting_rate_per_m2_ghs": current_inputs.painting_rate_per_m2_ghs,
         "utilities_specification": current_inputs.utilities_specification,
         "temporary_utilities_ghs": current_inputs.temporary_utilities_ghs,
-        "permanent_utilities_ghs": current_inputs.permanent_utilities_ghs
+        "permanent_utilities_ghs": current_inputs.permanent_utilities_ghs,
+        "region_id": current_inputs.region_id,
+        "region_name": current_inputs.region_name,
+        "mmda_id": current_inputs.mmda_id,
+        "mmda_name": current_inputs.mmda_name,
+        "location_composite_factor": current_inputs.location_composite_factor
     }
 
 
@@ -110,6 +117,10 @@ class UpdateParametersPayload(BaseModel):
     utilities_specification: Optional[str] = None
     temporary_utilities_ghs: Optional[float] = None
     permanent_utilities_ghs: Optional[float] = None
+    region_id: Optional[str] = None
+    region_name: Optional[str] = None
+    mmda_id: Optional[str] = None
+    mmda_name: Optional[str] = None
 
 
 @app.post("/api/project/parameters")
@@ -117,26 +128,64 @@ def update_project_parameters(payload: UpdateParametersPayload):
     """Modify centralized project parameters with immediate system recalculation."""
     global current_inputs
     spec_changed = False
+    loc_changed = False
     for field, val in payload.model_dump(exclude_unset=True).items():
         if hasattr(current_inputs, field):
             setattr(current_inputs, field, val)
             if field in ["china_sourcing_enabled", "painting_specification", "utilities_specification"]:
                 spec_changed = True
+            if field in ["region_id", "mmda_id"]:
+                loc_changed = True
 
-    # Recalculate construction cost if specifications changed and construction_cost_ghs was not explicit
-    if spec_changed and "construction_cost_ghs" not in payload.model_fields_set:
+    if loc_changed:
+        factors = location_engine.get_location_factors(current_inputs.region_id, current_inputs.mmda_id)
+        current_inputs.region_name = factors.get("region_name", current_inputs.region_name)
+        current_inputs.mmda_name = factors.get("mmda_name", current_inputs.mmda_name)
+        current_inputs.location_composite_factor = factors.get("composite_location_factor", 1.0)
+        current_inputs.location = f"{current_inputs.mmda_name}, {current_inputs.region_name}, Ghana"
+        if "statutory_permits_ghs" not in payload.model_fields_set:
+            current_inputs.statutory_permits_ghs = factors.get("statutory_permit_estimate_ghs", current_inputs.statutory_permits_ghs)
+
+    # Recalculate construction cost if specifications or location changed and construction_cost_ghs was not explicit
+    if (spec_changed or loc_changed) and "construction_cost_ghs" not in payload.model_fields_set:
         qs = QuantitySurveyingEngine(
             exchange_rate=current_inputs.exchange_rate_ghs_usd,
             units_count=current_inputs.units_count,
             china_sourcing_enabled=current_inputs.china_sourcing_enabled,
             painting_specification=current_inputs.painting_specification,
-            utilities_specification=current_inputs.utilities_specification
+            utilities_specification=current_inputs.utilities_specification,
+            region_id=current_inputs.region_id,
+            mmda_id=current_inputs.mmda_id
         )
         boq = qs.generate_detailed_boq()
         gfa_ratio = (current_inputs.gross_floor_area_m2 / 246.0) if current_inputs.gross_floor_area_m2 > 0 else 1.0
         current_inputs.construction_cost_ghs = round(boq["essential_total_ghs"] * gfa_ratio, 2)
 
     return {"status": "SUCCESS", "message": "Parameters updated successfully.", "parameters": get_project_parameters()}
+
+
+# -------------------------------------------------------------
+# 1.1 REGIONAL LOCATION & MMDA ENDPOINTS
+# -------------------------------------------------------------
+@app.get("/api/project/locations/regions")
+def get_regions():
+    """List all 16 administrative regions of Ghana with key logistics indices."""
+    return location_engine.list_regions()
+
+
+@app.get("/api/project/locations/mmdas")
+def get_mmdas(region_id: Optional[str] = Query(None, description="Region code e.g. GAR, ASH, CEN")):
+    """List MMDAs (Metropolitan, Municipal and District Assemblies) in Ghana or a given region."""
+    return location_engine.list_mmdas(region_id=region_id)
+
+
+@app.get("/api/project/locations/profile")
+def get_location_profile(
+    region_id: str = Query("GAR"),
+    mmda_id: str = Query("AMA")
+):
+    """Retrieve detailed location factors, distance from ports/quarries, and cost multipliers."""
+    return location_engine.get_location_factors(region_id=region_id, mmda_id=mmda_id)
 
 
 # -------------------------------------------------------------
@@ -167,7 +216,9 @@ def get_detailed_boq():
         units_count=current_inputs.units_count,
         china_sourcing_enabled=current_inputs.china_sourcing_enabled,
         painting_specification=current_inputs.painting_specification,
-        utilities_specification=current_inputs.utilities_specification
+        utilities_specification=current_inputs.utilities_specification,
+        region_id=current_inputs.region_id,
+        mmda_id=current_inputs.mmda_id
     )
     return qs.generate_detailed_boq()
 
@@ -295,7 +346,12 @@ def sync_takeoff_to_project(payload: SyncTakeoffPayload):
     # Generate updated BOQ and record snapshot
     qs = QuantitySurveyingEngine(
         exchange_rate=current_inputs.exchange_rate_ghs_usd,
-        units_count=current_inputs.units_count
+        units_count=current_inputs.units_count,
+        china_sourcing_enabled=current_inputs.china_sourcing_enabled,
+        painting_specification=current_inputs.painting_specification,
+        utilities_specification=current_inputs.utilities_specification,
+        region_id=current_inputs.region_id,
+        mmda_id=current_inputs.mmda_id
     )
     boq = qs.generate_detailed_boq()
     snap = history_engine.record_snapshot(
@@ -408,7 +464,15 @@ def run_monte_carlo_simulation(payload: SimulationPayload):
 def download_project_report(report_type: str):
     """Download executive Excel (.xlsx), PDF (.pdf) or BOQ (.csv)."""
     fin = FinancialEngine(current_inputs).compute_all()
-    boq = QuantitySurveyingEngine(exchange_rate=current_inputs.exchange_rate_ghs_usd, units_count=current_inputs.units_count).generate_detailed_boq()
+    boq = QuantitySurveyingEngine(
+        exchange_rate=current_inputs.exchange_rate_ghs_usd,
+        units_count=current_inputs.units_count,
+        china_sourcing_enabled=current_inputs.china_sourcing_enabled,
+        painting_specification=current_inputs.painting_specification,
+        utilities_specification=current_inputs.utilities_specification,
+        region_id=current_inputs.region_id,
+        mmda_id=current_inputs.mmda_id
+    ).generate_detailed_boq()
     sch = SchedulingEngine(exchange_rate=current_inputs.exchange_rate_ghs_usd, annual_interest_rate=current_inputs.annual_borrowing_rate).get_full_schedule()
     proc = ProcurementEngine(exchange_rate=current_inputs.exchange_rate_ghs_usd)
     proc_dict = {"rfqs": [r.model_dump() for r in proc.get_rfq_comparisons()], "pos": [p.model_dump() for p in proc.get_purchase_orders()]}
@@ -462,7 +526,12 @@ def create_history_snapshot(payload: SnapshotManualPayload):
     """Capture current plan parameters and 20-column BOQ as a permanent historical snapshot."""
     qs = QuantitySurveyingEngine(
         exchange_rate=current_inputs.exchange_rate_ghs_usd,
-        units_count=current_inputs.units_count
+        units_count=current_inputs.units_count,
+        china_sourcing_enabled=current_inputs.china_sourcing_enabled,
+        painting_specification=current_inputs.painting_specification,
+        utilities_specification=current_inputs.utilities_specification,
+        region_id=current_inputs.region_id,
+        mmda_id=current_inputs.mmda_id
     )
     boq = qs.generate_detailed_boq()
     snap = history_engine.record_snapshot(

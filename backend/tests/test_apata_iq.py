@@ -31,6 +31,7 @@ from app.services.procurement_engine import ProcurementEngine
 from app.services.monte_carlo_engine import MonteCarloSimulationEngine
 from app.services.reporting_engine import ReportingEngine
 from app.services.history_engine import HistoryEngine
+from app.services.location_engine import LocationEngine
 
 
 # -------------------------------------------------------------
@@ -339,3 +340,41 @@ def test_plan_boq_history():
     finally:
         if os.path.exists(test_json):
             os.remove(test_json)
+
+
+def test_location_regional_cost_indices():
+    """Verify Ghana 16-region and MMDA price index modeling and BOQ impact."""
+    loc_engine = LocationEngine()
+    
+    # 1. Verify 16 regions are registered
+    regions = loc_engine.list_regions()
+    assert len(regions) == 16
+    region_codes = {r["code"] for r in regions}
+    assert "GAR" in region_codes and "ASH" in region_codes and "UEA" in region_codes and "NOR" in region_codes
+
+    # 2. Baseline check: Greater Accra (AMA)
+    gar_factors = loc_engine.get_location_factors("GAR", "AMA")
+    assert gar_factors["material_cost_multiplier"] == 1.000
+    assert gar_factors["labour_wage_multiplier"] == 1.000
+    assert gar_factors["composite_location_factor"] == 1.000
+    assert gar_factors["statutory_permit_estimate_ghs"] == 45_000.0
+
+    # 3. Northern transit check: Upper East (Bolgatanga)
+    uea_factors = loc_engine.get_location_factors("UEA", "BOLGA")
+    assert uea_factors["material_cost_multiplier"] > 1.20  # Haulage increases imported/manufactured materials by 24%
+    assert uea_factors["labour_wage_multiplier"] < 1.00   # Local artisan wages are lower in northern districts
+    assert uea_factors["haulage_distance_tema_km"] > 750
+    assert uea_factors["statutory_permit_estimate_ghs"] < 25_000.0  # District fees lower than Accra
+
+    # 4. Verify QS Engine respects location factors and maintains perfect reconciliation
+    qs_accra = QuantitySurveyingEngine(region_id="GAR", mmda_id="AMA")
+    boq_accra = qs_accra.generate_detailed_boq()
+
+    qs_bolga = QuantitySurveyingEngine(region_id="UEA", mmda_id="BOLGA")
+    boq_bolga = qs_bolga.generate_detailed_boq()
+
+    # Materials in Bolga should cost more than in Accra due to transit freight
+    assert boq_bolga["essential_total_ghs"] > boq_accra["essential_total_ghs"]
+    assert boq_bolga["reconciliation"]["reconciliation_variance_ghs"] == 0.0
+    assert boq_accra["reconciliation"]["reconciliation_variance_ghs"] == 0.0
+

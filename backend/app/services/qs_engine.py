@@ -21,6 +21,7 @@ Generates professional 20-column BOQ with automated reconciliation checks.
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 from .market_price_engine import MarketPriceEngine
+from .location_engine import LocationEngine
 
 
 class BOQItem(BaseModel):
@@ -55,19 +56,30 @@ class QuantitySurveyingEngine:
         units_count: int = 1,
         china_sourcing_enabled: bool = False,
         painting_specification: str = "UPPER_MIDRANGE",
-        utilities_specification: str = "STANDARD"
+        utilities_specification: str = "STANDARD",
+        region_id: str = "GAR",
+        mmda_id: Optional[str] = "AMA"
     ):
         self.exchange_rate = exchange_rate if exchange_rate > 0 else 16.00
         self.units_count = units_count
         self.china_sourcing_enabled = china_sourcing_enabled
         self.painting_specification = (painting_specification or "UPPER_MIDRANGE").upper()
         self.utilities_specification = (utilities_specification or "STANDARD").upper()
+        self.region_id = (region_id or "GAR").upper()
+        self.mmda_id = (mmda_id or "AMA").upper()
+        self.location_engine = LocationEngine()
         self.price_engine = MarketPriceEngine()
 
     def generate_detailed_boq(self, custom_rate_overrides: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         """Generate full 20-column BOQ reconciling exactly with the project budget."""
         fx = self.exchange_rate
         u = self.units_count  # Multiplier (1 or 4)
+
+        # Retrieve geographic cost multipliers for the selected region and MMDA
+        loc_profile = self.location_engine.get_location_factors(self.region_id, self.mmda_id)
+        mat_mult = loc_profile["material_cost_multiplier"]
+        lab_mult = loc_profile["labour_wage_multiplier"]
+        eq_mult = loc_profile["equipment_hire_multiplier"]
         
         # Determine dynamic rates for China Sourcing, Painting and Utilities
         tile_rate = 170.0 if self.china_sourcing_enabled else 260.0
@@ -978,10 +990,10 @@ class QuantitySurveyingEngine:
                 unit_rate = custom_rate_overrides[item["item_number"]]
                 
             qty = item["quantity"]
-            mat_cost = round(unit_rate * item["mat_split"], 2)
-            lab_cost = round(unit_rate * item["lab_split"], 2)
-            eq_cost = round(unit_rate * item["eq_split"], 2)
-            tr_cost = round(unit_rate * item["tr_split"], 2)
+            mat_cost = round(unit_rate * item["mat_split"] * mat_mult, 2)
+            lab_cost = round(unit_rate * item["lab_split"] * lab_mult, 2)
+            eq_cost = round(unit_rate * item["eq_split"] * eq_mult, 2)
+            tr_cost = round(unit_rate * item["tr_split"] * mat_mult, 2)
             calc_unit_rate = mat_cost + lab_cost + eq_cost + tr_cost
             
             line_cost_ghs = round(qty * calc_unit_rate, 2)
@@ -1064,5 +1076,6 @@ class QuantitySurveyingEngine:
             "optional_upgrades_total_usd": round(optional_total_ghs / fx, 2),
             "grand_total_with_options_ghs": round(grand_total_with_optional_ghs, 2),
             "grand_total_with_options_usd": round(grand_total_with_optional_usd, 2),
+            "location_profile": loc_profile,
             "reconciliation": reconciliation
         }
