@@ -79,12 +79,19 @@
             <h1 class="text-xl font-bold tracking-tight">ApataIQ</h1>
             <span class="text-xs bg-blue-800 text-blue-200 px-2 py-0.5 rounded font-mono">v1.0 • GHANA</span>
           </div>
-          <p class="text-xs text-blue-200">Augustus Frimpong Residential Development • Greater Accra</p>
+          <p class="text-xs text-blue-200">Augustus Frimpong Residential Development • <span id="headerLocationText" class="font-semibold text-white">Greater Accra (AMA)</span></p>
         </div>
       </div>
 
       <!-- Live Currency & Parameters Bar -->
       <div class="flex items-center space-x-3 text-sm">
+        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2" title="Active Project Location & Cost Factor across Ghana's 16 Regions & 261 MMDAs">
+          <i class="fa-solid fa-location-dot text-rose-400 text-xs"></i>
+          <span class="text-xs text-blue-300 font-medium">LOCATION:</span>
+          <span class="font-bold text-emerald-300" id="headerLocationBadge">Greater Accra • AMA</span>
+          <span class="text-[10px] bg-blue-800 text-blue-200 px-1.5 py-0.5 rounded font-mono font-bold" id="headerLocationFactorBadge">1.000x</span>
+        </div>
+
         <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2">
           <span class="text-xs text-blue-300 font-medium">FX RATE:</span>
           <span class="font-bold text-amber-400">1 USD = <span id="headerFxDisplay">16.00</span> GHS</span>
@@ -931,6 +938,69 @@
 
         <form id="formParameters" onsubmit="saveParameters(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
           
+          <!-- Section: Ghana 16 Regions & 261 MMDAs Geographic Location & Price Fluctuation Engine -->
+          <div class="sm:col-span-2 lg:col-span-3 p-4 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-3" title="Ghana 16 Regions & 261 MMDAs Engine: Automatically computes haulage premiums from Tema/Takoradi ports, local sand/granite quarry haulage, regional artisan wage scales, and District Assembly building permit statutory fees.">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/60 pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <i class="fa-solid fa-map-location-dot text-blue-600"></i>
+                  <span>Geographic Location & Regional Price Fluctuation Engine (16 Regions & 261 MMDAs)</span>
+                </h3>
+                <p class="text-[11px] text-slate-600">Models freight haulage surcharges from Tema port (e.g. +6% Kumasi, +18% Tamale, +24% Bolgatanga), regional artisan wages, and MMDA statutory permitting fees.</p>
+              </div>
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-blue-100 text-blue-800 border border-blue-200" id="locCompositeBadge">
+                Composite Factor: 1.000x
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
+              <!-- Region Select -->
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" title="Select one of Ghana's 16 administrative regions">
+                  <i class="fa-solid fa-landmark text-blue-600 mr-1"></i> Administrative Region (16):
+                </label>
+                <select id="selRegion" onchange="onRegionChanged()" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800 font-sans">
+                  <!-- Populated dynamically via /api/project/locations/regions -->
+                </select>
+                <span class="text-[10px] text-slate-500">Determines port haulage distance & base regional wage</span>
+              </div>
+
+              <!-- MMDA / District Select -->
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1" title="Select the Metropolitan, Municipal, or District Assembly (MMDA) where construction is located">
+                  <i class="fa-solid fa-building-flag text-indigo-600 mr-1"></i> MMDA / District Assembly (261):
+                </label>
+                <select id="selMMDA" onchange="onMMDAChanged()" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800 font-sans">
+                  <!-- Cascading populated via /api/project/locations/mmdas -->
+                </select>
+                <span class="text-[10px] text-slate-500 font-medium" id="locMmdaCategoryText">Metropolitan Assembly</span>
+              </div>
+
+              <!-- Distance from Tema Port -->
+              <div class="p-2.5 bg-white border border-slate-200 rounded-lg">
+                <span class="text-[10px] text-slate-500 block uppercase font-medium">Tema Port Haulage:</span>
+                <span class="text-sm font-bold text-slate-900 font-mono" id="locDistanceKm">25 km</span>
+                <div class="text-[10px] text-slate-500 flex items-center justify-between mt-1">
+                  <span>Mat. Index (LFM):</span>
+                  <span class="font-mono font-bold text-blue-700" id="locMatIndex">1.000x</span>
+                </div>
+              </div>
+
+              <!-- Artisan Wages & Permit Fee -->
+              <div class="p-2.5 bg-white border border-slate-200 rounded-lg">
+                <span class="text-[10px] text-slate-500 block uppercase font-medium">Artisan Wage / MMDA Permit:</span>
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-mono font-bold text-slate-800" id="locLabIndex">Wage: 1.000x</span>
+                  <span class="text-xs font-mono font-bold text-emerald-700" id="locPermitFeeText">Permit: GHS 45k</span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-1 flex justify-between">
+                  <span>Land Benchmark:</span>
+                  <span class="font-mono font-bold text-slate-700" id="locLandBenchText">GHS 180,000</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Number of Dwelling Units:</label>
             <input type="number" id="inpUnitsCount" min="1" max="10" class="w-full border rounded-lg p-2 font-mono" value="1">
@@ -2259,6 +2329,105 @@
       if (document.getElementById('inpTempUtilities')) {
         document.getElementById('inpTempUtilities').value = p.temporary_utilities_ghs || 25000;
       }
+
+      // Initialize and sync Regional Location Engine
+      syncLocationFromParameters(p.region_id || "GAR", p.mmda_id || "AMA");
+    }
+
+    let cachedRegions = [];
+
+    async function syncLocationFromParameters(regionId, mmdaId) {
+      try {
+        if (!cachedRegions || cachedRegions.length === 0) {
+          cachedRegions = await fetch('/api/project/locations/regions').then(r => r.json());
+          const selReg = document.getElementById('selRegion');
+          if (selReg) {
+            selReg.innerHTML = cachedRegions.map(r => 
+              `<option value="${r.region_id}">${r.name} (${r.region_id}) • Haulage: ${r.distance_from_tema_km}km</option>`
+            ).join('');
+          }
+        }
+
+        const selReg = document.getElementById('selRegion');
+        if (selReg) selReg.value = regionId;
+
+        await populateMMDAsForRegion(regionId, mmdaId);
+      } catch (err) {
+        console.error("Failed to sync location parameters:", err);
+      }
+    }
+
+    async function populateMMDAsForRegion(regionId, targetMmdaId = null) {
+      try {
+        const mmdasList = await fetch(`/api/project/locations/mmdas?region_id=${regionId}`).then(r => r.json());
+        const selMMDA = document.getElementById('selMMDA');
+        if (selMMDA) {
+          selMMDA.innerHTML = mmdasList.map(m => 
+            `<option value="${m.mmda_id}">${m.name} [${m.category}] • Permit: GHS ${Number(m.statutory_permit_fee_ghs).toLocaleString()}</option>`
+          ).join('');
+          
+          if (targetMmdaId && mmdasList.some(m => m.mmda_id === targetMmdaId)) {
+            selMMDA.value = targetMmdaId;
+          } else if (mmdasList.length > 0) {
+            selMMDA.value = mmdasList[0].mmda_id;
+          }
+        }
+        await updateLocationFactorsCard(regionId, selMMDA ? selMMDA.value : targetMmdaId);
+      } catch (err) {
+        console.error("Failed to load MMDAs:", err);
+      }
+    }
+
+    async function onRegionChanged() {
+      const regId = document.getElementById('selRegion').value;
+      await populateMMDAsForRegion(regId);
+    }
+
+    async function onMMDAChanged() {
+      const regId = document.getElementById('selRegion').value;
+      const mmdaId = document.getElementById('selMMDA').value;
+      await updateLocationFactorsCard(regId, mmdaId);
+    }
+
+    async function updateLocationFactorsCard(regionId, mmdaId) {
+      if (!regionId || !mmdaId) return;
+      try {
+        const profile = await fetch(`/api/project/locations/profile?region_id=${regionId}&mmda_id=${mmdaId}`).then(r => r.json());
+        
+        const badge = document.getElementById('locCompositeBadge');
+        if (badge) badge.innerText = `Composite Factor: ${profile.composite_location_factor}x`;
+
+        const distEl = document.getElementById('locDistanceKm');
+        if (distEl) distEl.innerText = `${profile.distance_from_tema_km} km`;
+
+        const matEl = document.getElementById('locMatIndex');
+        if (matEl) matEl.innerText = `${Number(profile.material_cost_multiplier).toFixed(3)}x`;
+
+        const labEl = document.getElementById('locLabIndex');
+        if (labEl) labEl.innerText = `Wage: ${Number(profile.labour_wage_multiplier).toFixed(3)}x`;
+
+        const permEl = document.getElementById('locPermitFeeText');
+        if (permEl) permEl.innerText = `Permit: GHS ${Number(profile.statutory_permit_fee_ghs).toLocaleString()}`;
+
+        const landEl = document.getElementById('locLandBenchText');
+        if (landEl) landEl.innerText = `GHS ${Number(profile.benchmark_land_cost_ghs).toLocaleString()}`;
+
+        const catEl = document.getElementById('locMmdaCategoryText');
+        if (catEl) catEl.innerText = `${profile.mmda_category} Assembly • ${profile.capital}`;
+
+        // Header pills
+        const headerBadge = document.getElementById('headerLocationBadge');
+        if (headerBadge) headerBadge.innerText = `${profile.region_name} • ${profile.mmda_name}`;
+
+        const headerFactor = document.getElementById('headerLocationFactorBadge');
+        if (headerFactor) headerFactor.innerText = `${profile.composite_location_factor}x`;
+
+        const headerText = document.getElementById('headerLocationText');
+        if (headerText) headerText.innerText = `${profile.region_name} (${profile.mmda_name})`;
+
+      } catch (err) {
+        console.error("Failed to load location profile:", err);
+      }
     }
 
     async function saveParameters(e) {
@@ -2276,7 +2445,9 @@
         china_sourcing_enabled: document.getElementById('inpChinaSourcing') ? document.getElementById('inpChinaSourcing').checked : false,
         painting_specification: document.getElementById('selPaintingSpec') ? document.getElementById('selPaintingSpec').value : "UPPER_MIDRANGE",
         utilities_specification: document.getElementById('selUtilitiesSpec') ? document.getElementById('selUtilitiesSpec').value : "STANDARD",
-        temporary_utilities_ghs: document.getElementById('inpTempUtilities') ? parseFloat(document.getElementById('inpTempUtilities').value) : 25000.0
+        temporary_utilities_ghs: document.getElementById('inpTempUtilities') ? parseFloat(document.getElementById('inpTempUtilities').value) : 25000.0,
+        region_id: document.getElementById('selRegion') ? document.getElementById('selRegion').value : "GAR",
+        mmda_id: document.getElementById('selMMDA') ? document.getElementById('selMMDA').value : "AMA"
       };
 
       await fetch('/api/project/parameters', {
