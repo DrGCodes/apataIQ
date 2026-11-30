@@ -22,7 +22,10 @@ Supports:
 from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass, field
 import numpy as np
-import scipy.optimize as optimize
+try:
+    import scipy.optimize as optimize
+except ImportError:
+    optimize = None
 
 
 @dataclass
@@ -107,7 +110,7 @@ class ProjectFinancialInputs:
 
 
 def calculate_irr_npv(cash_flows: List[float]) -> Optional[float]:
-    """Calculate internal rate of return (monthly annualized) using Newton/Brent optimizer."""
+    """Calculate internal rate of return (monthly annualized) using Brent/Bisection optimizer."""
     if not cash_flows or all(cf >= 0 for cf in cash_flows) or all(cf <= 0 for cf in cash_flows):
         return None
     
@@ -115,25 +118,36 @@ def calculate_irr_npv(cash_flows: List[float]) -> Optional[float]:
     def npv_func(r):
         return sum(cf / ((1.0 + r) ** t) for t, cf in enumerate(cash_flows))
     
+    if optimize is not None:
+        try:
+            # Search for monthly rate in range -90% to +1000%
+            res = optimize.root_scalar(npv_func, bracket=[-0.90, 5.0], method='brentq')
+            if res.converged:
+                monthly_irr = res.root
+                return float(((1.0 + monthly_irr) ** 12) - 1.0)
+        except Exception:
+            pass
+
+    # Built-in robust Bisection root finder (independent of scipy)
     try:
-        # Search for monthly rate in range -90% to +1000%
-        res = optimize.root_scalar(npv_func, bracket=[-0.90, 5.0], method='brentq')
-        if res.converged:
-            monthly_irr = res.root
-            # Annualized IRR: (1 + monthly_irr)^12 - 1
-            annual_irr = ((1.0 + monthly_irr) ** 12) - 1.0
-            return float(annual_irr)
+        a, b = -0.90, 5.0
+        fa, fb = npv_func(a), npv_func(b)
+        if fa * fb <= 0:
+            for _ in range(100):
+                mid = (a + b) / 2.0
+                fmid = npv_func(mid)
+                if abs(fmid) < 1e-7 or (b - a) / 2.0 < 1e-7:
+                    return float(((1.0 + mid) ** 12) - 1.0)
+                if fa * fmid < 0:
+                    b = mid
+                    fb = fmid
+                else:
+                    a = mid
+                    fa = fmid
+            return float(((1.0 + mid) ** 12) - 1.0)
     except Exception:
         pass
     
-    # Fallback to numpy if available
-    try:
-        arr = np.array(cash_flows)
-        monthly_irr = np.irr(arr) if hasattr(np, 'irr') else None
-        if monthly_irr is not None and not np.isnan(monthly_irr):
-            return float(((1.0 + monthly_irr) ** 12) - 1.0)
-    except Exception:
-        pass
     return None
 
 
