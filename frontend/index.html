@@ -1,0 +1,2608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ApataIQ — Intelligent Construction QS & Real Estate Feasibility</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+              800: '#1e40af',
+              900: '#1e3a8a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .tab-active {
+      border-bottom: 2px solid #2563eb;
+      color: #1e40af;
+      font-weight: 600;
+    }
+    .rag-green { background-color: #dcfce7; color: #15803d; border-color: #86efac; }
+    .rag-amber { background-color: #fef3c7; color: #b45309; border-color: #fde68a; }
+    .rag-red { background-color: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+    /* Tooltip overlay styling */
+    .drawing-container {
+      position: relative;
+      overflow: auto;
+      max-height: 650px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+    }
+    .drawing-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .interactive-poly {
+      pointer-events: all;
+      cursor: pointer;
+      transition: fill-opacity 0.2s;
+    }
+    .interactive-poly:hover {
+      fill-opacity: 0.45 !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- TOP APP BAR -->
+  <header class="bg-brand-900 text-white shadow-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-4">
+      <div class="flex items-center space-x-3">
+        <div class="bg-blue-500 p-2 rounded-lg text-white shadow">
+          <i class="fa-solid fa-compass-drafting text-xl"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="text-xl font-bold tracking-tight">ApataIQ</h1>
+            <span class="text-xs bg-blue-800 text-blue-200 px-2 py-0.5 rounded font-mono">v1.0 • GHANA</span>
+          </div>
+          <p class="text-xs text-blue-200">Augustus Frimpong Residential Development • Greater Accra</p>
+        </div>
+      </div>
+
+      <!-- Live Currency & Parameters Bar -->
+      <div class="flex items-center space-x-3 text-sm">
+        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2">
+          <span class="text-xs text-blue-300 font-medium">FX RATE:</span>
+          <span class="font-bold text-amber-400">1 USD = <span id="headerFxDisplay">16.00</span> GHS</span>
+          <button onclick="switchTab('settings')" class="text-xs text-blue-300 hover:text-white underline ml-1">Edit</button>
+        </div>
+
+        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2">
+          <span class="text-xs text-blue-300">DISPLAY CURRENCY:</span>
+          <button id="btnCurrencyBoth" onclick="setDisplayCurrency('BOTH')" class="px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white">DUAL (GHS/USD)</button>
+          <button id="btnCurrencyGHS" onclick="setDisplayCurrency('GHS')" class="px-2 py-0.5 rounded text-xs text-blue-300 hover:text-white">GHS</button>
+          <button id="btnCurrencyUSD" onclick="setDisplayCurrency('USD')" class="px-2 py-0.5 rounded text-xs text-blue-300 hover:text-white">USD</button>
+        </div>
+
+        <button onclick="exportReport('excel')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center shadow transition">
+          <i class="fa-solid fa-file-excel mr-1.5"></i> Export Excel
+        </button>
+        <button onclick="exportReport('pdf')" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center shadow transition">
+          <i class="fa-solid fa-file-pdf mr-1.5"></i> Export PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="bg-white border-b border-slate-200 text-slate-600 text-sm overflow-x-auto">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-6">
+        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="py-3 px-1 tab-active transition flex items-center space-x-1.5 whitespace-nowrap" title="Executive Feasibility Dashboard: Real-time investment metrics, TDC, net profit, ROI/ROE, break-even selling price, and algorithmic Green/Amber/Red investment recommendation.">
+          <i class="fa-solid fa-chart-line text-blue-600"></i><span>Executive Dashboard</span>
+        </button>
+        <button onclick="switchTab('drawings')" id="nav-drawings" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Architectural Drawing Takeoff: Upload and parse PDF/PNG/DXF plans, calibrate scale (1:100), view interactive SVG measurement overlays, and extract GFA (m²) and wall lengths.">
+          <i class="fa-solid fa-layer-group text-blue-600"></i><span>Drawing Ingestion & Takeoff</span>
+        </button>
+        <button onclick="switchTab('boq')" id="nav-boq" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="20-Column Bill of Quantities: Comprehensive elemental breakdown across Phases A to K with isolated 10% contingency buffer, GHS/USD dual currency, and GHS 0.00 variance reconciliation.">
+          <i class="fa-solid fa-table-list text-blue-600"></i><span>Detailed BOQ (20-Col)</span>
+        </button>
+        <button onclick="switchTab('history')" id="nav-history" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Version Control & Audit Trail: Chronological history of drawing uploads and BOQ snapshots. Run side-by-side variance analysis and switch active project baselines.">
+          <i class="fa-solid fa-clock-rotate-left text-blue-600"></i><span>Plan & BOQ History</span>
+        </button>
+        <button onclick="switchTab('schedule')" id="nav-schedule" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Construction Programme & EVM: 6-month critical path schedule (Nov 30, 2026 - May 30, 2027), milestone tracking, Earned Value performance (CPI, SPI), and delay cost impact.">
+          <i class="fa-solid fa-calendar-days text-blue-600"></i><span>Schedule & Gantt</span>
+        </button>
+        <button onclick="switchTab('procurement')" id="nav-procurement" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Procurement & Inventory Engine: 3-way supplier quotation comparator, purchase orders, stock consumption & wastage monitoring, and China CIF vs Greater Accra local sourcing analysis.">
+          <i class="fa-solid fa-truck-ramp-box text-blue-600"></i><span>Procurement & RFQs</span>
+        </button>
+        <button onclick="switchTab('financial')" id="nav-financial" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Capital Structure & Debt Simulator: Model 7 debt structures (A to G), 25% annual borrowing interest, holding period carrying cost, and dated cash-flow Project & Equity IRR.">
+          <i class="fa-solid fa-sack-dollar text-blue-600"></i><span>Investment Feasibility & Debt</span>
+        </button>
+        <button onclick="switchTab('sensitivity')" id="nav-sensitivity" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Multi-Scenario & Sensitivity Matrix: 2D stress-test matrices evaluating sales price vs construction cost, borrowing rate vs leverage, and GHS/USD currency shocks.">
+          <i class="fa-solid fa-sliders text-blue-600"></i><span>Scenario & Sensitivity</span>
+        </button>
+        <button onclick="switchTab('montecarlo')" id="nav-montecarlo" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="10,000-Iteration Stochastic Simulation: Probabilistic cost overrun, currency depreciation, and sales price distributions calculating P10/P50/P90 risk percentiles.">
+          <i class="fa-solid fa-dice text-blue-600"></i><span>Monte Carlo Risk (10k)</span>
+        </button>
+        <button onclick="switchTab('settings')" id="nav-settings" class="py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap" title="Centralized Project Settings: Editable assumptions for property parameters, selling prices, land costs, financing rates, China direct sourcing, utilities, and painting specifications.">
+          <i class="fa-solid fa-gear text-blue-600"></i><span>Project Parameters</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+
+    <!-- ALERT BANNER -->
+    <div id="unverifiedWarningBanner" class="hidden mb-6 bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
+      <div class="flex items-start">
+        <i class="fa-solid fa-triangle-exclamation text-amber-500 text-lg mt-0.5 mr-3"></i>
+        <div class="text-sm text-amber-800">
+          <p class="font-bold">Notice on Unverified Project Assumptions:</p>
+          <p id="unverifiedBannerText" class="mt-0.5">Land cost and exact borrowing allocations are preliminary. The system does not assume missing inputs are zero. Please review in Project Parameters.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 1: EXECUTIVE DASHBOARD -->
+    <!-- ======================================================== -->
+    <section id="tab-dashboard" class="space-y-6">
+      
+      <!-- Investment Recommendation Hero Card -->
+      <div id="recHeroCard" class="bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-emerald-500 bg-emerald-50/30">
+        <div class="flex items-center space-x-4">
+          <div id="recBadgeIcon" class="w-14 h-14 rounded-full flex items-center justify-center text-white bg-emerald-600 text-2xl shadow">
+            <i class="fa-solid fa-circle-check"></i>
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <span id="recDecisionBadge" class="px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-emerald-600 text-white">PROCEED</span>
+              <span id="recStatusDesc" class="text-sm font-semibold text-emerald-800">Strong High-Return Residential Project</span>
+            </div>
+            <p id="recKeyAdvice" class="text-xs text-slate-600 mt-1 max-w-2xl">Target selling price minimum of $230,000 USD. Utilize Structure B (Progressive Drawdowns) at 25% p.a. to minimize idle interest burden.</p>
+          </div>
+        </div>
+        <div class="text-right border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6 min-w-[200px]">
+          <span class="text-xs text-slate-500 uppercase font-semibold">Break-Even Selling Price</span>
+          <div id="dashBreakEven" class="text-xl font-bold text-slate-900">$134,245 USD</div>
+          <span class="text-xs text-emerald-600 font-medium">Safety Margin: +41.6%</span>
+        </div>
+      </div>
+
+      <!-- Core KPI Cards Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        <!-- Total Construction Budget -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Total Construction Budget: Direct construction costs across Preliminaries to Finishes plus strictly isolated 10% contingency and inflation buffer. Reconciled GHS 0.00 with BOQ.">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center space-x-1">
+              <span class="text-xs font-semibold text-slate-500 uppercase">Construction Budget</span>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-blue-500 cursor-pointer text-[11px]" title="Direct construction costs across Preliminaries to Finishes plus strictly isolated 10% contingency."></i>
+            </div>
+            <span class="p-1.5 rounded bg-blue-50 text-blue-600 text-xs"><i class="fa-solid fa-hard-hat"></i></span>
+          </div>
+          <div class="mt-2">
+            <div id="dashBudgetGHS" class="text-xl font-bold text-slate-900">GHS 1,682,864</div>
+            <div id="dashBudgetUSD" class="text-xs font-medium text-slate-500 mt-0.5">$105,179 USD</div>
+          </div>
+          <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
+            <span title="Mandatory 10% contingency provision isolated from committed spend">Incl. 10% Contingency:</span>
+            <span id="dashContingencyVal" class="font-semibold text-slate-700">GHS 152,988</span>
+          </div>
+        </div>
+
+        <!-- Total Development Cost -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Total Development Cost (TDC): Complete capital outlay including Construction, Land Acquisition, Permits, Professional Fees, Debt Financing Interest, and Transaction Costs.">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center space-x-1">
+              <span class="text-xs font-semibold text-slate-500 uppercase">Total Dev. Cost (TDC)</span>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-indigo-500 cursor-pointer text-[11px]" title="All-in project capitalization: Construction + Land + Permits + Professional Fees + Debt Financing Interest + Brokerage + Legal."></i>
+            </div>
+            <span class="p-1.5 rounded bg-indigo-50 text-indigo-600 text-xs"><i class="fa-solid fa-coins"></i></span>
+          </div>
+          <div class="mt-2">
+            <div id="dashTdcGHS" class="text-xl font-bold text-slate-900">GHS 2,255,159</div>
+            <div id="dashTdcUSD" class="text-xs font-medium text-slate-500 mt-0.5">$140,947 USD</div>
+          </div>
+          <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
+            <span title="Total borrowing interest accrued during 6-month construction and 3-month sales holding period">Financing & Soft Costs:</span>
+            <span id="dashFinancingVal" class="font-semibold text-slate-700">GHS 246,120</span>
+          </div>
+        </div>
+
+        <!-- Net Profit & ROI -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Forecast Net Profit & Return: Net developer earnings after full debt repayment, sales commission (5%), conveyance legal fees (2%), and 15% corporate profit tax.">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center space-x-1">
+              <span class="text-xs font-semibold text-slate-500 uppercase">Forecast Net Profit</span>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-emerald-500 cursor-pointer text-[11px]" title="Developer profit after debt interest, 5% sales commission, 2% legal, and 15% profit tax."></i>
+            </div>
+            <span class="p-1.5 rounded bg-emerald-50 text-emerald-600 text-xs"><i class="fa-solid fa-arrow-trend-up"></i></span>
+          </div>
+          <div class="mt-2">
+            <div id="dashProfitGHS" class="text-xl font-bold text-emerald-700">GHS 1,211,114</div>
+            <div id="dashProfitUSD" class="text-xs font-medium text-emerald-600 mt-0.5">$75,695 USD</div>
+          </div>
+          <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
+            <span title="Return on Investment = Net Profit / Total Development Cost">Net ROI: <b id="dashRoiVal" class="text-emerald-700">53.7%</b></span>
+            <span title="Return on Equity = Net Profit / Committed Owner Capital">Net ROE: <b id="dashRoeVal" class="text-emerald-700">242.2%</b></span>
+          </div>
+        </div>
+
+        <!-- Construction Progress & EVM -->
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Earned Value Management (EVM): Tracking actual progress against baseline schedule. CPI > 1.0 indicates cost efficiency; SPI >= 1.0 indicates milestone adherence.">
+          <div class="flex justify-between items-start">
+            <div class="flex items-center space-x-1">
+              <span class="text-xs font-semibold text-slate-500 uppercase">Schedule & Progress</span>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-amber-500 cursor-pointer text-[11px]" title="Earned Value metrics: CPI = EV/AC (cost efficiency), SPI = EV/PV (schedule efficiency)."></i>
+            </div>
+            <span class="p-1.5 rounded bg-amber-50 text-amber-600 text-xs"><i class="fa-solid fa-clock"></i></span>
+          </div>
+          <div class="mt-2">
+            <div id="dashProgressPct" class="text-xl font-bold text-slate-900">31.5% Done</div>
+            <div id="dashDaysRemaining" class="text-xs font-medium text-slate-500 mt-0.5">182 Total Days • On Track</div>
+          </div>
+          <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
+            <span title="Cost Performance Index: CPI 1.03 means 3% under budget">CPI: <b id="dashCpiVal" class="text-emerald-600">1.03</b></span>
+            <span title="Schedule Performance Index: SPI 1.00 means exactly on time">SPI: <b id="dashSpiVal" class="text-blue-600">1.00</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts & Area Metrics Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Cost Breakdown Chart -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm lg:col-span-2">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="font-bold text-slate-900 text-sm">Development Cost Component Distribution</h3>
+            <span class="text-xs text-slate-500">Dual Currency Reconciled</span>
+          </div>
+          <div class="h-64">
+            <canvas id="chartCostBreakdown"></canvas>
+          </div>
+        </div>
+
+        <!-- Metric Rates & Unit KPIs -->
+        <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm mb-3">Unit Area & Rate Benchmarks</h3>
+            <div class="space-y-3 text-xs">
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Gross Floor Area (GFA):</span>
+                <span id="dashGfa" class="font-semibold text-slate-800">246.0 m² (2,648 sqft)</span>
+              </div>
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Construction Cost / m²:</span>
+                <span id="dashCostM2" class="font-semibold text-slate-800">GHS 6,841 / m² ($428/m²)</span>
+              </div>
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Construction Cost / sqft:</span>
+                <span id="dashCostSqft" class="font-semibold text-slate-800">GHS 636 / sqft ($40/sqft)</span>
+              </div>
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Committed Actual Spend:</span>
+                <span id="dashCommittedSpend" class="font-semibold text-blue-700">GHS 568,220 (33.8%)</span>
+              </div>
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Remaining Uncommitted Budget:</span>
+                <span id="dashUncommittedBudget" class="font-semibold text-slate-800">GHS 1,114,644</span>
+              </div>
+              <div class="flex justify-between py-1.5 border-b border-slate-100">
+                <span class="text-slate-500">Project IRR (Annualized):</span>
+                <span id="dashIrrVal" class="font-bold text-emerald-700">174.4%</span>
+              </div>
+              <div class="flex justify-between py-1.5">
+                <span class="text-slate-500">Equity IRR (Annualized):</span>
+                <span id="dashEqIrrVal" class="font-bold text-emerald-700">459.6%</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="mt-4 pt-3 border-t border-slate-200">
+            <button onclick="switchTab('boq')" class="w-full text-center py-2 px-3 bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold rounded-lg text-xs transition">
+              View Detailed 20-Column BOQ &rarr;
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 2: ARCHITECTURAL DRAWING INGESTION & TAKEOFF -->
+    <!-- ======================================================== -->
+    <section id="tab-drawings" class="hidden space-y-6">
+      
+      <!-- Upload New Drawing & Multi-Plan Ingestion Bar -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-file-arrow-up text-blue-600"></i>
+              <span>Architectural Drawing Ingestion & Visual Takeoff</span>
+            </h2>
+            <p class="text-xs text-slate-500">Ingest PDF, PNG, JPEG, TIFF, or DXF plans • Dynamic OCR & Vector Dimension Extraction</p>
+          </div>
+
+          <!-- Upload Form Button -->
+          <div class="flex items-center gap-2">
+            <input type="file" id="fileUploadPlan" accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.dxf" class="hidden" onchange="handleFileUpload(event)">
+            <button onclick="document.getElementById('fileUploadPlan').click()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-2 transition">
+              <i class="fa-solid fa-cloud-arrow-up"></i>
+              <span>Upload New Plan / Drawing</span>
+            </button>
+            <button onclick="syncTakeoffToBudget()" id="btnSyncBudget" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-arrows-rotate"></i>
+              <span>Sync Takeoff to BOQ</span>
+            </button>
+            <button onclick="switchTab('history')" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold rounded-lg text-xs shadow-sm flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-clock-rotate-left"></i>
+              <span>Revisions (<span id="takeoffActiveRevBadge">REV-01</span>)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Plan Selector & Scale Calibration Controls -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs">
+          
+          <!-- Drawing Document Dropdown -->
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Active Drawing Document:</label>
+            <select id="selDrawingFile" onchange="onDrawingFileChanged(this.value)" class="w-full border rounded-lg p-2 bg-slate-50 font-semibold text-slate-800 focus:ring-1 focus:ring-blue-500">
+              <!-- Dynamically populated from /api/project/drawings/list -->
+            </select>
+          </div>
+
+          <!-- Page / Sheet Selector -->
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Page / Sheet Number:</label>
+            <select id="selDrawingPage" onchange="onDrawingPageChanged(this.value)" class="w-full border rounded-lg p-2 bg-slate-50 font-semibold text-slate-800 focus:ring-1 focus:ring-blue-500">
+              <!-- Dynamically populated based on total pages -->
+            </select>
+          </div>
+
+          <!-- Scale Calibration -->
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Scale Calibration:</label>
+            <select id="selDrawingScale" onchange="onDrawingScaleChanged(this.value)" class="w-full border rounded-lg p-2 bg-slate-50 font-semibold text-slate-800">
+              <option value="1:100">1:100 Scale (Default Architectural)</option>
+              <option value="1:50">1:50 Scale (Detailed Enlargement)</option>
+              <option value="1:200">1:200 Scale (Site / Block Plan)</option>
+              <option value="custom">Custom Scale Calibration</option>
+            </select>
+          </div>
+
+          <!-- Action & Status -->
+          <div class="flex items-end gap-2">
+            <button onclick="openAddMeasurementModal()" class="w-full py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-plus text-blue-600"></i>
+              <span>Add / Correct Measurement</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Upload / Sync Notification Message -->
+        <div id="drawingStatusBanner" class="hidden text-xs p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 flex items-center justify-between">
+          <span id="drawingStatusText">Drawing processed successfully.</span>
+          <button onclick="document.getElementById('drawingStatusBanner').classList.add('hidden')" class="text-blue-500 hover:text-blue-700 font-bold">&times;</button>
+        </div>
+
+        <!-- Scale Calibration & Legend Banner -->
+        <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap justify-between items-center text-xs gap-3">
+          <div class="flex items-center space-x-3">
+            <span class="font-bold text-slate-700"><i class="fa-solid fa-ruler-combined mr-1 text-blue-600"></i> Takeoff Extraction Summary:</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">GFA: <b id="takeoffGfaDisplay">245.8</b> m²</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Net Usable: <b id="takeoffNetDisplay">212.5</b> m²</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Ext Wall: <b id="takeoffExtWallDisplay">52.0</b> m</span>
+          </div>
+          <div class="flex items-center space-x-3">
+            <span class="font-semibold text-slate-600">Verification RAG:</span>
+            <span class="px-2 py-0.5 rounded border text-[11px] font-bold rag-green"><i class="fa-solid fa-circle-check mr-1"></i> GREEN: Verified</span>
+            <span class="px-2 py-0.5 rounded border text-[11px] font-bold rag-amber"><i class="fa-solid fa-triangle-exclamation mr-1"></i> AMBER: Estimated</span>
+            <span class="px-2 py-0.5 rounded border text-[11px] font-bold rag-red"><i class="fa-solid fa-circle-exclamation mr-1"></i> RED: Provisional</span>
+          </div>
+        </div>
+
+        <!-- Interactive Visual Overlay Canvas Container -->
+        <div class="drawing-container bg-slate-900 rounded-lg shadow-inner flex justify-center">
+          <div id="drawingWrapper" class="relative inline-block">
+            <img id="drawingImage" src="/api/project/drawings/render-file?filename=Augustus_Architectural.pdf&page=3" alt="Architectural Plan" class="max-w-none block" style="width: 1000px; height: auto;">
+            <!-- SVG Interactive Polygons -->
+            <svg id="drawingSvgOverlay" class="drawing-overlay" viewBox="0 0 1000 707" preserveAspectRatio="none">
+              <!-- Dynamically populated room polygons -->
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Measurement Classification Schedule Table -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold text-slate-900 text-sm">Extracted Measurement & Element Takeoff Registry</h3>
+          <span class="text-xs text-slate-500">Click any row or overlay polygon to inspect, calibrate or correct values</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold uppercase border-b">
+              <tr>
+                <th class="py-2.5 px-3">ID</th>
+                <th class="py-2.5 px-3">Category</th>
+                <th class="py-2.5 px-3">Element Name</th>
+                <th class="py-2.5 px-3">Dimension Annotation</th>
+                <th class="py-2.5 px-3">Takeoff Value</th>
+                <th class="py-2.5 px-3">Unit</th>
+                <th class="py-2.5 px-3">Confidence</th>
+                <th class="py-2.5 px-3">RAG Status</th>
+                <th class="py-2.5 px-3">Verification Notes</th>
+                <th class="py-2.5 px-2 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="tblMeasurementsBody" class="divide-y divide-slate-100">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 3: DETAILED 20-COLUMN BILL OF QUANTITIES -->
+    <!-- ======================================================== -->
+    <section id="tab-boq" class="hidden space-y-6">
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Comprehensive Bill of Quantities (20-Column SMM / NRM Standard)</h2>
+            <p class="text-xs text-slate-500">Sections A to K • Dual Currency GHS / USD • 10% Contingency Reconciled</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <input type="text" id="boqSearch" onkeyup="filterBoqTable()" placeholder="Search description, phase, trade..." class="text-xs border rounded-lg px-3 py-1.5 w-64 focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <button onclick="exportReport('csv')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition">
+              <i class="fa-solid fa-download mr-1"></i> CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- Reconciliation Status Pill -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 flex justify-between items-center text-xs">
+          <div class="flex items-center space-x-3">
+            <span class="font-bold text-blue-900"><i class="fa-solid fa-scale-balanced mr-1.5 text-blue-600"></i> Reconciliation Check:</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">100% RECONCILED (Variance: GHS 0.00)</span>
+            <span class="text-slate-600">Contingency isolated from committed spend</span>
+          </div>
+          <div class="text-right">
+            <span class="text-slate-500">Total Essential Budget: </span>
+            <span id="boqReconciledGrandTotal" class="font-bold text-slate-900">GHS 1,682,864 ($105,179 USD)</span>
+          </div>
+        </div>
+
+        <!-- 20-Column Table Container -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table id="tblBoq" class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-brand-900 text-white font-semibold sticky top-0">
+              <tr>
+                <th class="py-2.5 px-2 text-center">Item</th>
+                <th class="py-2.5 px-3">Phase / Section</th>
+                <th class="py-2.5 px-4 min-w-[200px]">Work Description</th>
+                <th class="py-2.5 px-3 min-w-[150px]">Material Specification</th>
+                <th class="py-2.5 px-2 text-center">Unit</th>
+                <th class="py-2.5 px-2 text-right">Qty</th>
+                <th class="py-2.5 px-2 text-right">Material</th>
+                <th class="py-2.5 px-2 text-right">Labour</th>
+                <th class="py-2.5 px-2 text-right">Equipment</th>
+                <th class="py-2.5 px-2 text-right">Transport</th>
+                <th class="py-2.5 px-2 text-right">Unit Rate</th>
+                <th class="py-2.5 px-3 text-right">Total (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Total (USD)</th>
+                <th class="py-2.5 px-3">Supplier</th>
+                <th class="py-2.5 px-2 text-center">Conf.</th>
+                <th class="py-2.5 px-2 text-center">Status</th>
+                <th class="py-2.5 px-2 text-right">Actual (GHS)</th>
+                <th class="py-2.5 px-2 text-right">Variance</th>
+                <th class="py-2.5 px-3">Remarks</th>
+              </tr>
+            </thead>
+            <tbody id="tblBoqBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 4: CONSTRUCTION SCHEDULE & GANTT -->
+    <!-- ======================================================== -->
+    <section id="tab-schedule" class="hidden space-y-6">
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">6-Month Construction Programme & Critical Path</h2>
+            <p class="text-xs text-slate-500">Nov 30, 2026 to May 30, 2027 • Includes Greater Accra Weather & Curing Constraints</p>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-xs text-amber-800">
+            <span>Daily Delay Financial Carrying Impact: </span>
+            <b id="schedDailyDelayCost" class="text-amber-950 font-bold">GHS 1,020 / day ($63.75/day)</b>
+          </div>
+        </div>
+
+        <!-- Milestones Roadmap Flow -->
+        <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-3">Provisional Milestones Roadmap</h3>
+        <div id="milestonesContainer" class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
+          <!-- Rendered via JS -->
+        </div>
+
+        <!-- Interactive Schedule WBS Table -->
+        <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider mb-3">Work Breakdown Structure (WBS) Tasks</h3>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="py-2.5 px-3">WBS</th>
+                <th class="py-2.5 px-4">Task Name</th>
+                <th class="py-2.5 px-3">Trade & Contractor</th>
+                <th class="py-2.5 px-3">Dates</th>
+                <th class="py-2.5 px-2 text-center">Days</th>
+                <th class="py-2.5 px-2 text-center">Critical</th>
+                <th class="py-2.5 px-3 text-right">Planned (PV)</th>
+                <th class="py-2.5 px-3 text-right">Earned (EV)</th>
+                <th class="py-2.5 px-2 text-center">Progress</th>
+                <th class="py-2.5 px-3">Checkpoint</th>
+              </tr>
+            </thead>
+            <tbody id="tblScheduleBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 5: PROCUREMENT & INVENTORY -->
+    <!-- ======================================================== -->
+    <section id="tab-procurement" class="hidden space-y-6">
+      
+      <!-- Anomaly Alerts Container -->
+      <div id="procurementAlertsContainer" class="space-y-2">
+        <!-- Rendered via JS -->
+      </div>
+
+      <!-- 3-Way Supplier Comparison -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h2 class="text-lg font-bold text-slate-900 mb-1">3-Way Supplier Quotation Comparisons</h2>
+        <p class="text-xs text-slate-500 mb-4">Competitive tender benchmarking across Greater Accra suppliers</p>
+        <div id="rfqContainer" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- China CIF Direct Sourcing Analysis Card -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap justify-between items-center gap-3">
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase bg-red-100 text-red-800 border border-red-200">
+                <i class="fa-solid fa-ship mr-1"></i> INTERNATIONAL CIF TEMA IMPORT STRATEGY
+              </span>
+              <span class="text-xs text-slate-500 font-mono">Consolidated 40ft HC Container</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900 mt-1">China Direct Sourcing vs. Greater Accra Local Supply</h2>
+            <p class="text-xs text-slate-600">Comparative financial appraisal for importing porcelain tiles, sanitaryware, fitted kitchen, windows, security doors, and wardrobes direct from Chinese manufacturing hubs.</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="toggleChinaSourcingFromProcurement()" id="btnToggleChinaProc" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-toggle-on"></i>
+              <span id="txtToggleChinaProc">Enable China Sourcing in Project BOQ</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- China Sourcing KPI Summary Row -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Total cost to procure these 5 finish & fitting packages from Greater Accra showrooms">
+            <span class="text-slate-500 font-semibold block">Local Accra Procurement</span>
+            <span class="text-base font-extrabold text-slate-800" id="chinaSumLocalGhs">GHS 350,200</span>
+            <span class="text-[11px] text-slate-500 block" id="chinaSumLocalUsd">$21,888 USD</span>
+          </div>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="All-in landed cost at Accra site: FOB factory + Sea freight + 20% ECOWAS CET duty + Tema port clearing + local haulage">
+            <span class="text-slate-500 font-semibold block">China Landed (CIF Tema)</span>
+            <span class="text-base font-extrabold text-blue-700" id="chinaSumLandedGhs">GHS 231,550</span>
+            <span class="text-[11px] text-slate-500 block" id="chinaSumLandedUsd">$14,472 USD</span>
+          </div>
+          <div class="p-3 bg-emerald-50 rounded-lg border border-emerald-200" title="Net financial savings delivered to the developer after all import tariffs, taxes, and shipping expenses">
+            <span class="text-emerald-700 font-bold block">Net Procurement Savings</span>
+            <span class="text-base font-extrabold text-emerald-800" id="chinaSumSavingsGhs">GHS 118,650</span>
+            <span class="text-[11px] text-emerald-700 font-semibold block" id="chinaSumSavingsUsd">$7,416 USD</span>
+          </div>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Average net percentage saving across all 5 finishing and interior packages">
+            <span class="text-slate-500 font-semibold block">Average Cost Reduction</span>
+            <span class="text-base font-extrabold text-emerald-600" id="chinaSumSavingsPct">33.9% Net</span>
+            <span class="text-[11px] text-slate-500 block">50-Day Ocean Transit</span>
+          </div>
+        </div>
+
+        <!-- Sourcing Logistics & Critical Deadline Notice -->
+        <div class="bg-amber-50 border-l-4 border-amber-500 p-3 rounded-r-lg text-xs text-amber-900 flex items-start gap-2.5">
+          <i class="fa-solid fa-triangle-exclamation text-amber-600 text-sm mt-0.5"></i>
+          <div>
+            <span class="font-bold">Logistics & Ordering Window Milestone:</span>
+            <span> Consolidate all packages into one 40ft High-Cube container (Shenzhen/Guangzhou to Tema Port). Estimated ocean transit time: <b>35-42 days</b> plus <b>7-10 days</b> for Ghana Revenue Authority (GRA) customs clearance. Orders must be confirmed by <b>January 15, 2027</b> to guarantee on-site delivery for plastering and first-fix finishes by March 25, 2027.</span>
+          </div>
+        </div>
+
+        <!-- China Sourcing Detailed Comparative Schedule Table -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="py-2.5 px-3">Procurement Package</th>
+                <th class="py-2.5 px-3">Manufacturing Hub</th>
+                <th class="py-2.5 px-3 text-right">China FOB (USD)</th>
+                <th class="py-2.5 px-3 text-right">Duty & Freight (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Landed Cost (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Local Accra (GHS)</th>
+                <th class="py-2.5 px-3 text-right font-bold text-emerald-700">Net Saving (GHS)</th>
+                <th class="py-2.5 px-2 text-center">% Saving</th>
+                <th class="py-2.5 px-3">Lead Time & Window</th>
+              </tr>
+            </thead>
+            <tbody id="tblChinaSourcingBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Inventory Balances & Wastage Monitoring -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm mb-3">On-Site Inventory Balances & Material Wastage Monitoring</h3>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="py-2.5 px-3">Code</th>
+                <th class="py-2.5 px-4">Material Name</th>
+                <th class="py-2.5 px-2 text-center">Unit</th>
+                <th class="py-2.5 px-3 text-right">Total Received</th>
+                <th class="py-2.5 px-3 text-right">Expected Use</th>
+                <th class="py-2.5 px-3 text-right">Actual Use</th>
+                <th class="py-2.5 px-3 text-right">Remaining Stock</th>
+                <th class="py-2.5 px-3 text-right">Reorder Level</th>
+                <th class="py-2.5 px-2 text-center">Wastage %</th>
+                <th class="py-2.5 px-2 text-center">Stock Alert</th>
+              </tr>
+            </thead>
+            <tbody id="tblInventoryBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 6: INVESTMENT PROFITABILITY & DEBT CALCULATOR -->
+    <!-- ======================================================== -->
+    <section id="tab-financial" class="hidden space-y-6">
+      
+      <!-- Financing Structure Selector -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Real Estate Debt Financing & Capital Structure</h2>
+            <p class="text-xs text-slate-500">Supports Structures A through G • True Period Accrual (No flat 25% charge on undisbursed funds)</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <label class="text-xs font-semibold text-slate-700">Financing Structure:</label>
+            <select id="selFinancingStructure" onchange="changeFinancingStructure(this.value)" class="text-xs border rounded-lg px-3 py-1.5 bg-slate-50 font-semibold">
+              <option value="B">Structure B: Progressive Monthly Drawdowns (Recommended)</option>
+              <option value="A">Structure A: Full Upfront Loan Disbursement</option>
+              <option value="C">Structure C: Equity-First Financing</option>
+              <option value="D">Structure D: Interest-Only Loan</option>
+              <option value="E">Structure E: Capitalized Interest (Roll-Up)</option>
+              <option value="G">Structure G: Flat-Rate Financing</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 font-medium">Borrowing Principal:</span>
+            <div id="finLoanPrincipal" class="text-base font-bold text-slate-900 mt-1">GHS 1,465,854</div>
+            <span class="text-[11px] text-slate-500">65% Debt Ratio</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 font-medium">Equity Required:</span>
+            <div id="finEquityRequired" class="text-base font-bold text-slate-900 mt-1">GHS 789,305</div>
+            <span class="text-[11px] text-slate-500">35% Equity Contribution</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 font-medium">Total Interest Accrued:</span>
+            <div id="finTotalInterest" class="text-base font-bold text-rose-700 mt-1">GHS 216,803</div>
+            <span class="text-[11px] text-slate-500">6 mo construction + 3 mo holding</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 font-medium">Loan Origination Fee:</span>
+            <div id="finOriginationFee" class="text-base font-bold text-slate-900 mt-1">GHS 29,317</div>
+            <span class="text-[11px] text-slate-500">2.0% Facility Surcharge</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Target Selling Prices by Profit Margin -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm mb-3">Target Selling Prices by Desired Net Profit Margin</h3>
+        <div id="targetPricesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- Monthly Cash Flow S-Curve Table -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm mb-3">Dated Monthly Project & Equity Cash Flow Schedule</h3>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="py-2.5 px-3">Period</th>
+                <th class="py-2.5 px-3 text-right">Capex Outlay (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Loan Drawdown (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Interest Accrual (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Project Net Cash (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Equity Net Cash (GHS)</th>
+                <th class="py-2.5 px-3 text-right">Equity Net Cash (USD)</th>
+              </tr>
+            </thead>
+            <tbody id="tblCashFlowBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 7: SCENARIO & SENSITIVITY ANALYSIS -->
+    <!-- ======================================================== -->
+    <section id="tab-sensitivity" class="hidden space-y-6">
+      
+      <!-- Selling Price vs Construction Cost 2D Heatmap -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex justify-between items-center mb-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Sensitivity Heatmap: Selling Price vs Construction Cost</h2>
+            <p class="text-xs text-slate-500">Evaluates Net ROI (%) under shifting sales prices and material/labour cost overruns</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 rounded bg-slate-100 text-slate-600 font-mono">2D Matrix</span>
+        </div>
+        
+        <div class="overflow-x-auto">
+          <table id="tblSensitivityHeatmap" class="min-w-full text-xs text-center border border-slate-200 rounded-lg">
+            <!-- Rendered via JS -->
+          </table>
+        </div>
+      </div>
+
+      <!-- Debt Ratio vs Interest Rate Heatmap -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm mb-1">Financial Leverage Matrix: Debt Financing Ratio vs Borrowing Rate</h3>
+        <p class="text-xs text-slate-500 mb-3">Evaluates Net Return on Equity (ROE %) across borrowing rates (15% to 35%)</p>
+        <div class="overflow-x-auto">
+          <table id="tblDebtRoeHeatmap" class="min-w-full text-xs text-center border border-slate-200 rounded-lg">
+            <!-- Rendered via JS -->
+          </table>
+        </div>
+      </div>
+
+      <!-- Exchange Rate Shocks -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-sm mb-1">Exchange Rate Sensitivity (GHS / USD)</h3>
+        <p class="text-xs text-slate-500 mb-3">Assesses impact of Cedi appreciation / depreciation on future uncommitted procurement</p>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-full text-xs text-left divide-y divide-slate-200">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="py-2.5 px-3">Scenario</th>
+                <th class="py-2.5 px-3">Effective FX Rate</th>
+                <th class="py-2.5 px-3 text-right">Net Profit (USD)</th>
+                <th class="py-2.5 px-3 text-right">Net ROI (%)</th>
+                <th class="py-2.5 px-3 text-right">Net ROE (%)</th>
+              </tr>
+            </thead>
+            <tbody id="tblFxSensitivityBody" class="divide-y divide-slate-100 bg-white">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 8: MONTE CARLO RISK SIMULATION -->
+    <!-- ======================================================== -->
+    <section id="tab-montecarlo" class="hidden space-y-6">
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Monte Carlo Risk Simulation (10,000 Iterations)</h2>
+            <p class="text-xs text-slate-500">Vectorized Stochastic Risk Model • Simultaneous Shocks across Materials, Labour, FX & Delays</p>
+          </div>
+          <button onclick="runMonteCarlo()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow flex items-center transition">
+            <i class="fa-solid fa-rotate mr-1.5"></i> Re-Run 10,000 Iterations
+          </button>
+        </div>
+
+        <!-- Probabilities Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 text-xs">Prob. of Financial Loss:</span>
+            <div id="mcProbLoss" class="text-xl font-bold text-emerald-700 mt-1">0.00%</div>
+            <span class="text-[11px] text-emerald-600">Extremely Low Loss Risk</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 text-xs">Prob. of Net ROI >= 20%:</span>
+            <div id="mcProbRoi20" class="text-xl font-bold text-blue-700 mt-1">99.88%</div>
+            <span class="text-[11px] text-blue-600">Near Certain Hurdle Achievement</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 text-xs">Prob. of Net ROI >= 30%:</span>
+            <div id="mcProbRoi30" class="text-xl font-bold text-indigo-700 mt-1">95.40%</div>
+            <span class="text-[11px] text-indigo-600">High Probability</span>
+          </div>
+          <div class="bg-slate-50 border rounded-lg p-3">
+            <span class="text-slate-500 text-xs">Prob. of Budget Overrun:</span>
+            <div id="mcProbOverrun" class="text-xl font-bold text-amber-700 mt-1">21.50%</div>
+            <span class="text-[11px] text-amber-600">Driven by Material Inflation</span>
+          </div>
+        </div>
+
+        <!-- Profit Distribution Chart -->
+        <div class="mb-6">
+          <h3 class="font-bold text-slate-900 text-xs uppercase tracking-wider mb-2">Simulated Net Profit Distribution (USD)</h3>
+          <div class="h-64 border rounded-lg p-2 bg-slate-50">
+            <canvas id="chartMonteCarloHist"></canvas>
+          </div>
+        </div>
+
+        <!-- P10, P50, P90 & Contingency Adequacy -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+          <div class="bg-slate-50 border rounded-lg p-4">
+            <h4 class="font-bold text-slate-800 text-sm mb-3">Development Cost Percentiles (TDC)</h4>
+            <div class="space-y-2">
+              <div class="flex justify-between py-1 border-b">
+                <span class="text-slate-600">P10 (Optimistic):</span>
+                <span id="mcCostP10" class="font-bold text-slate-800">$128,450 USD (GHS 2,055,200)</span>
+              </div>
+              <div class="flex justify-between py-1 border-b">
+                <span class="text-slate-600">P50 (Median Baseline):</span>
+                <span id="mcCostP50" class="font-bold text-slate-800">$138,685 USD (GHS 2,218,960)</span>
+              </div>
+              <div class="flex justify-between py-1">
+                <span class="text-slate-600">P90 (Conservative Shock):</span>
+                <span id="mcCostP90" class="font-bold text-slate-800">$153,042 USD (GHS 2,448,672)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border rounded-lg p-4">
+            <h4 class="font-bold text-slate-800 text-sm mb-3">Simulated Contingency Adequacy Analysis</h4>
+            <div class="space-y-2">
+              <div class="flex justify-between py-1 border-b">
+                <span class="text-slate-600">Default 10% Provision:</span>
+                <span id="mcContDefault" class="font-bold text-slate-800">GHS 152,988 ($9,562 USD)</span>
+              </div>
+              <div class="flex justify-between py-1 border-b">
+                <span class="text-slate-600">Simulated P90 Requirement:</span>
+                <span id="mcContSimulated" class="font-bold text-amber-700">GHS 178,540 (11.7%)</span>
+              </div>
+              <div class="flex justify-between py-1">
+                <span class="text-slate-600">Contingency Recommendation:</span>
+                <span id="mcContFinding" class="font-bold text-amber-800">BUFFER EXPANSION RECOMMENDED</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 9: PROJECT PARAMETERS & SETTINGS -->
+    <!-- ======================================================== -->
+    <section id="tab-settings" class="hidden space-y-6">
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <h2 class="text-lg font-bold text-slate-900 mb-1">Centralized Project Settings & Financial Inputs</h2>
+        <p class="text-xs text-slate-500 mb-6">Modify any parameter with immediate deterministic recalculation across all modules</p>
+
+        <form id="formParameters" onsubmit="saveParameters(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+          
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Number of Dwelling Units:</label>
+            <input type="number" id="inpUnitsCount" min="1" max="10" class="w-full border rounded-lg p-2 font-mono" value="1">
+            <span class="text-[11px] text-slate-500">1 Unit (Single Villa) or 4 Units (Full Block Scheme)</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Expected Selling Price (USD / Unit):</label>
+            <input type="number" id="inpSellingPriceUSD" step="1000" class="w-full border rounded-lg p-2 font-mono" value="230000">
+            <span class="text-[11px] text-slate-500">Baseline default: $230,000 USD</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Exchange Rate (GHS / USD):</label>
+            <input type="number" id="inpExchangeRate" step="0.05" class="w-full border rounded-lg p-2 font-mono" value="16.00">
+            <span class="text-[11px] text-slate-500">Bank of Ghana market reference</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Annual Borrowing Interest Rate (%):</label>
+            <input type="number" id="inpInterestRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" value="25.0">
+            <span class="text-[11px] text-slate-500">Commercial construction debt assumption</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Contingency & Inflation Buffer (%):</label>
+            <input type="number" id="inpContingencyRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" value="10.0">
+            <span class="text-[11px] text-slate-500">Applied to eligible construction base</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Land Acquisition Cost (GHS / Unit):</label>
+            <input type="number" id="inpLandCostGHS" step="5000" class="w-full border rounded-lg p-2 font-mono" value="180000">
+            <span class="text-[11px] text-slate-500">Greater Accra residential site allocation</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Owner Equity Contribution (GHS):</label>
+            <input type="number" id="inpEquityGHS" step="10000" class="w-full border rounded-lg p-2 font-mono" value="500000">
+            <span class="text-[11px] text-slate-500">Committed developer capital</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Construction Duration (Months):</label>
+            <input type="number" id="inpDurationMonths" min="3" max="24" class="w-full border rounded-lg p-2 font-mono" value="6">
+            <span class="text-[11px] text-slate-500">Nov 30, 2026 to May 30, 2027</span>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" title="Post-construction holding duration before final sales settlement and capital repatriation.">Holding Period Before Sale (Months):</label>
+            <input type="number" id="inpHoldingMonths" min="0" max="24" class="w-full border rounded-lg p-2 font-mono" value="3">
+            <span class="text-[11px] text-slate-500">Post-construction sales period</span>
+          </div>
+
+          <!-- Section: International Sourcing & Technical Specifications -->
+          <div class="sm:col-span-2 lg:col-span-3 pt-4 border-t border-slate-200">
+            <h3 class="text-sm font-bold text-slate-900 mb-1 flex items-center gap-2">
+              <i class="fa-solid fa-ship text-blue-600"></i>
+              <span>Procurement Sourcing Strategy & Material Specifications</span>
+            </h3>
+            <p class="text-[11px] text-slate-500">Configure international material imports (China CIF Tema), surface finishing grades, and site utility infrastructure.</p>
+          </div>
+
+          <!-- China Direct Sourcing Toggle Card -->
+          <div class="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2 sm:col-span-2 lg:col-span-1" title="Direct CIF import from China: Foshan tiles, Chaozhou sanitaryware, Guangzhou modular kitchens, and Yongkang security doors. Net savings ~GHS 125,000 per unit after 20% ECOWAS CET duty, freight and Tema clearing.">
+            <div class="flex items-center justify-between">
+              <label for="inpChinaSourcing" class="font-bold text-slate-900 flex items-center cursor-pointer text-xs">
+                <i class="fa-solid fa-plane-arrival mr-1.5 text-blue-600"></i> China Direct Sourcing
+              </label>
+              <input type="checkbox" id="inpChinaSourcing" class="w-4 h-4 text-blue-600 rounded cursor-pointer">
+            </div>
+            <p class="text-[11px] text-slate-600">Import finishes & fittings CIF to Tema Port. Saves ~GHS 125,000 (~$7,815 USD) with a 50-day ocean transit lead time.</p>
+            <div class="text-[10px] font-mono font-semibold text-blue-800 bg-white/80 p-1.5 rounded border border-blue-100 flex justify-between">
+              <span>Avg. Package Saving:</span>
+              <span class="text-emerald-700 font-bold">~34.5% Net</span>
+            </div>
+          </div>
+
+          <!-- Painting Specification Options -->
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2" title="Painting specification grade determines surface preparation, primer, and top coats for internal and external walls and ceilings.">
+            <label class="block font-bold text-slate-900">
+              <i class="fa-solid fa-paint-roller mr-1 text-amber-600"></i> Painting Specification & Rate:
+            </label>
+            <select id="selPaintingSpec" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800">
+              <option value="UPPER_MIDRANGE">Upper-Midrange: Dulux Trade / Coral Gloss (GHS 65/m²)</option>
+              <option value="ECONOMY">Economy: Leyland / Azar Paints 2-Coat (GHS 45/m²)</option>
+              <option value="PREMIUM_TEXTURED">Premium: Marmoran Textured Acrylic / Silk (GHS 95/m²)</option>
+            </select>
+            <span class="text-[11px] text-slate-500 block">Covers 1,050 m² internal & external walls plus ceilings</span>
+          </div>
+
+          <!-- Utilities Infrastructure Options -->
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2" title="Sanitation and utility infrastructure: Conventional septic tank vs eco biofil biological digester vs off-grid borehole.">
+            <label class="block font-bold text-slate-900">
+              <i class="fa-solid fa-faucet-drip mr-1 text-cyan-600"></i> Sanitation & Utilities Infrastructure:
+            </label>
+            <select id="selUtilitiesSpec" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800">
+              <option value="STANDARD">Standard: Conventional 3-Chamber Septic Tank & Soakaway (GHS 65k)</option>
+              <option value="BIODIGESTER_ECO">Eco Biofil: Biological Digester + Soakaway (GHS 28k - Saves GHS 37k)</option>
+              <option value="SELF_SUFFICIENT">Self-Sufficient: Mechanized Borehole + RO Plant + Biofil (GHS 95k)</option>
+            </select>
+            <span class="text-[11px] text-slate-500 block">Drainage, waste management & permanent service connections</span>
+          </div>
+
+          <!-- Temporary Site Utilities Allowance -->
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1" title="Preliminary allowance for site water supply (GWCL or mobile tankers) and temporary electricity setup during 6-month construction.">Temporary Site Utilities (GHS):</label>
+            <input type="number" id="inpTempUtilities" step="1000" class="w-full border rounded-lg p-2 font-mono" value="25000">
+            <span class="text-[11px] text-slate-500">Water tankers, temporary power panel & site security lighting</span>
+          </div>
+
+          <div class="sm:col-span-2 lg:col-span-3 pt-3 border-t flex justify-end space-x-3">
+            <button type="button" onclick="loadInitialData()" class="px-4 py-2 border rounded-lg text-slate-700 font-semibold hover:bg-slate-50">Reset to Defaults</button>
+            <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">Save & Recalculate System</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 10: PLAN & BOQ REVISION HISTORY & AUDIT TRAIL -->
+    <!-- ======================================================== -->
+    <section id="tab-history" class="hidden space-y-6">
+      
+      <!-- Header Banner & Actions -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap justify-between items-center gap-4">
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase bg-blue-100 text-blue-800">
+                AUDIT TRAIL & VERSION CONTROL
+              </span>
+              <span class="text-xs text-slate-500 font-mono" id="histLastUpdatedDisplay">Revisions Synced</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900 mt-1">Plan Ingestion & BOQ Revision History</h2>
+            <p class="text-xs text-slate-600">Track architectural drawing revisions, extracted gross floor areas, and reconciled 20-column Bills of Quantities across all 11 phases.</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="openCaptureSnapshotModal()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-camera-retro"></i>
+              <span>Capture Snapshot</span>
+            </button>
+            <button onclick="openCompareModal()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition">
+              <i class="fa-solid fa-code-compare"></i>
+              <span>Compare Two Revisions</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Metric KPI Cards Row -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100 text-xs">
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-slate-500 font-semibold block">Active Project Baseline</span>
+            <span class="text-base font-extrabold text-blue-700" id="histActiveTag">REV-01</span>
+            <span class="text-[11px] text-slate-600 block truncate" id="histActivePlanName">Augustus_Architectural.pdf</span>
+          </div>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-slate-500 font-semibold block">Baseline Gross Floor Area</span>
+            <span class="text-base font-extrabold text-slate-800"><span id="histActiveGfa">245.8</span> m²</span>
+            <span class="text-[11px] text-slate-500 block">Net Usable: <span id="histActiveNet">212.5</span> m²</span>
+          </div>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-slate-500 font-semibold block">Total Construction Budget</span>
+            <span class="text-base font-extrabold text-emerald-700" id="histActiveBudgetGhs">GHS 1,682,864</span>
+            <span class="text-[11px] text-slate-500 block" id="histActiveBudgetUsd">$105,179 USD</span>
+          </div>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-slate-500 font-semibold block">Revisions In Audit Trail</span>
+            <span class="text-base font-extrabold text-purple-700"><span id="histTotalCount">2</span> Versions</span>
+            <span class="text-[11px] text-slate-500 block">Full 20-Col Snapshots</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Revision History Table Card -->
+      <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-bold text-slate-900 text-sm">Chronological Plan & BOQ Snapshots</h3>
+          <span class="text-xs text-slate-500">Click "Set Active Baseline" to switch the master project model to that drawing revision</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold uppercase border-b">
+              <tr>
+                <th class="py-2.5 px-3">Revision</th>
+                <th class="py-2.5 px-3">Drawing Document</th>
+                <th class="py-2.5 px-3">Author & Date</th>
+                <th class="py-2.5 px-3 text-right">GFA (m²)</th>
+                <th class="py-2.5 px-3 text-right">Direct Cost</th>
+                <th class="py-2.5 px-3 text-right">10% Cont.</th>
+                <th class="py-2.5 px-3 text-right">Total Budget</th>
+                <th class="py-2.5 px-3 text-right">Cost / m²</th>
+                <th class="py-2.5 px-3 text-center">Status</th>
+                <th class="py-2.5 px-3 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tblHistoryBody" class="divide-y divide-slate-100">
+              <!-- Rendered dynamically via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Revision Notes & Scope Breakdown Drawer/Card -->
+      <div id="histBreakdownCard" class="hidden bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+        <div class="flex justify-between items-center border-b pb-2">
+          <h4 class="font-bold text-slate-900 text-sm flex items-center gap-2">
+            <i class="fa-solid fa-list-check text-blue-600"></i>
+            <span>Detailed Phase Breakdown (Sections A through K): <span id="histDetailRevTag" class="text-blue-700 font-mono"></span></span>
+          </h4>
+          <button onclick="document.getElementById('histBreakdownCard').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
+            <i class="fa-solid fa-xmark text-sm"></i>
+          </button>
+        </div>
+        <div id="histDetailNotes" class="text-xs text-slate-600 italic bg-slate-50 p-2.5 rounded-lg border border-slate-200"></div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold uppercase">
+              <tr>
+                <th class="py-2 px-3">Phase / Work Breakdown Section</th>
+                <th class="py-2 px-3 text-right">Cost (GHS)</th>
+                <th class="py-2 px-3 text-right">Cost (USD)</th>
+                <th class="py-2 px-3 text-right">% of Construction Base</th>
+              </tr>
+            </thead>
+            <tbody id="tblHistDetailBody" class="divide-y divide-slate-100">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- MODAL FOR DIMENSION OVERLAY INSPECTION & CORRECTION -->
+  <div id="dimModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 text-xs space-y-4">
+      <div class="flex justify-between items-center border-b pb-2">
+        <h3 id="modalTitle" class="font-bold text-slate-900 text-sm">Room / Element Takeoff Details</h3>
+        <button onclick="closeDimModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-base"></i></button>
+      </div>
+
+      <form id="formMeasurementModal" onsubmit="saveMeasurementFromModal(event)" class="space-y-3">
+        <input type="hidden" id="modalPolygonCoords">
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Annotation ID:</label>
+            <input type="text" id="inpModalId" class="w-full border rounded-lg p-2 font-mono bg-slate-50" readonly>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Element Category:</label>
+            <select id="selModalCategory" class="w-full border rounded-lg p-2 font-semibold">
+              <option value="ROOM">ROOM (Gross Floor Area)</option>
+              <option value="WALL">WALL (Perimeter / Internal)</option>
+              <option value="CIRCULATION">CIRCULATION (Stair / Corridor)</option>
+              <option value="SPECIAL">SPECIAL (Terrace / Balcony)</option>
+              <option value="OPENING">OPENING (Door / Window)</option>
+              <option value="GRIDLINE">GRIDLINE (Structural Grid)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Element / Space Name:</label>
+          <input type="text" id="inpModalName" class="w-full border rounded-lg p-2 font-semibold" required>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2">
+            <label class="block font-semibold text-slate-600 mb-1">Dimension String (Annotation):</label>
+            <input type="text" id="inpModalDim" class="w-full border rounded-lg p-2 font-mono text-blue-700">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">RAG Status:</label>
+            <select id="selModalRag" class="w-full border rounded-lg p-2 font-bold">
+              <option value="GREEN" class="text-emerald-700">GREEN (Verified)</option>
+              <option value="AMBER" class="text-amber-700">AMBER (Estimated)</option>
+              <option value="RED" class="text-rose-700">RED (Provisional)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Extracted Value:</label>
+            <input type="number" id="inpModalVal" step="0.01" class="w-full border rounded-lg p-2 font-bold font-mono" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Measurement Unit:</label>
+            <select id="selModalUnit" class="w-full border rounded-lg p-2 font-semibold">
+              <option value="m²">m² (Area)</option>
+              <option value="m">m (Linear Length)</option>
+              <option value="mm">mm (Thickness)</option>
+              <option value="tonne">tonne (Rebar Mass)</option>
+              <option value="nr">nr (Count)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Verification / Takeoff Notes:</label>
+          <textarea id="inpModalNotes" rows="2" class="w-full border rounded-lg p-2 text-slate-700"></textarea>
+        </div>
+
+        <div class="pt-2 border-t flex justify-between items-center">
+          <button type="button" onclick="closeDimModal()" class="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">Save & Update Takeoff</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL FOR REVISION COMPARISON (SIDE-BY-SIDE VARIANCE) -->
+  <div id="modalRevisionCompare" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl max-w-4xl w-full p-6 text-xs space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b pb-2">
+        <div class="flex items-center space-x-2">
+          <i class="fa-solid fa-code-compare text-indigo-600 text-base"></i>
+          <h3 class="font-bold text-slate-900 text-sm">Side-by-Side Revision Variance Analysis</h3>
+        </div>
+        <button onclick="closeCompareModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-base"></i></button>
+      </div>
+
+      <!-- Revision Selector Bar -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-slate-200">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Baseline Revision (A):</label>
+          <select id="selCompareRevA" onchange="runRevisionComparison()" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800">
+            <!-- Populated via JS -->
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Comparison Revision (B):</label>
+          <select id="selCompareRevB" onchange="runRevisionComparison()" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800">
+            <!-- Populated via JS -->
+          </select>
+        </div>
+      </div>
+
+      <!-- High-Level Delta Cards -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="p-3 rounded-lg border bg-white" id="cardDeltaGfa">
+          <span class="text-slate-500 font-semibold block text-[11px]">Gross Floor Area Variance</span>
+          <span class="text-base font-extrabold text-slate-900" id="deltaGfaVal">0.0 m²</span>
+          <span class="text-[11px] font-semibold block" id="deltaGfaPct">0.0% change</span>
+        </div>
+        <div class="p-3 rounded-lg border bg-white" id="cardDeltaBudget">
+          <span class="text-slate-500 font-semibold block text-[11px]">Grand Total Budget Delta</span>
+          <span class="text-base font-extrabold text-slate-900" id="deltaBudgetGhsVal">GHS 0</span>
+          <span class="text-[11px] font-semibold block" id="deltaBudgetPct">0.0% variance</span>
+        </div>
+        <div class="p-3 rounded-lg border bg-white" id="cardDeltaCostM2">
+          <span class="text-slate-500 font-semibold block text-[11px]">Unit Rate Variance (Cost / m²)</span>
+          <span class="text-base font-extrabold text-slate-900" id="deltaCostM2Val">GHS 0 / m²</span>
+          <span class="text-[11px] text-slate-500 block" id="deltaCostM2Usd">$0 / m²</span>
+        </div>
+      </div>
+
+      <!-- Phase-by-Phase Variance Table -->
+      <div class="border rounded-lg overflow-hidden">
+        <div class="bg-slate-100 px-3 py-2 font-bold text-slate-700 text-xs flex justify-between items-center">
+          <span>Work Breakdown Section Variance (Phases A through K)</span>
+          <span class="text-[11px] text-slate-500">All figures reconciled in Ghana Cedi (GHS)</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-50 text-slate-600 font-semibold border-b">
+              <tr>
+                <th class="py-2 px-3">Phase / Section</th>
+                <th class="py-2 px-3 text-right">Rev A (GHS)</th>
+                <th class="py-2 px-3 text-right">Rev B (GHS)</th>
+                <th class="py-2 px-3 text-right">Variance (GHS)</th>
+                <th class="py-2 px-3 text-right">% Change</th>
+              </tr>
+            </thead>
+            <tbody id="tblCompareVarianceBody" class="divide-y divide-slate-100">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t flex justify-end">
+        <button type="button" onclick="closeCompareModal()" class="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL TO CAPTURE MANUAL SNAPSHOT -->
+  <div id="modalCaptureSnapshot" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 text-xs space-y-4">
+      <div class="flex justify-between items-center border-b pb-2">
+        <div class="flex items-center space-x-2">
+          <i class="fa-solid fa-camera-retro text-blue-600 text-base"></i>
+          <h3 class="font-bold text-slate-900 text-sm">Capture Plan & BOQ Snapshot</h3>
+        </div>
+        <button onclick="closeCaptureSnapshotModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-base"></i></button>
+      </div>
+
+      <form onsubmit="submitManualSnapshot(event)" class="space-y-3">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Associated Drawing Document:</label>
+          <input type="text" id="snapInpPlanName" class="w-full border rounded-lg p-2 font-semibold text-slate-800" required>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Revision Tag (Optional, e.g. REV-03):</label>
+          <input type="text" id="snapInpTag" class="w-full border rounded-lg p-2 font-mono" placeholder="Auto-generated if empty">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Author / Lead Surveyor:</label>
+          <input type="text" id="snapInpAuthor" class="w-full border rounded-lg p-2" value="Chartered Quantity Surveyor">
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Revision Notes / Scope Description:</label>
+          <textarea id="snapInpNotes" rows="3" class="w-full border rounded-lg p-2 text-slate-700" placeholder="e.g., Client requested upper floor terrace extension; updated reinforcement schedules." required></textarea>
+        </div>
+
+        <div class="pt-2 border-t flex justify-between items-center">
+          <button type="button" onclick="closeCaptureSnapshotModal()" class="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">Cancel</button>
+          <button type="submit" id="btnSubmitSnapshot" class="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">Record Revision</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- APPLICATION SCRIPTS -->
+  <script>
+    // State variables
+    let currentCurrencyMode = 'BOTH';
+    let activeDrawingFile = 'Augustus_Architectural.pdf';
+    let activeDrawingPage = 3;
+    let activeDrawingScale = '1:100';
+    let appData = {
+      parameters: {},
+      financials: null,
+      boq: null,
+      schedule: null,
+      procurement: null,
+      drawings: null,
+      drawingsList: [],
+      sensitivities: null,
+      monteCarlo: null,
+      history: null
+    };
+
+    let chartCostInstance = null;
+    let chartHistInstance = null;
+
+    // Currency Formatter Helpers
+    function formatCurrency(valGHS, valUSD, forceCurrency = null) {
+      const mode = forceCurrency || currentCurrencyMode;
+      const ghsStr = `GHS ${Number(valGHS || 0).toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0})}`;
+      const usdStr = `$${Number(valUSD || 0).toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 0})}`;
+      if (mode === 'GHS') return ghsStr;
+      if (mode === 'USD') return usdStr;
+      return `${ghsStr} (${usdStr})`;
+    }
+
+    function setDisplayCurrency(mode) {
+      currentCurrencyMode = mode;
+      document.getElementById('btnCurrencyBoth').className = mode === 'BOTH' ? 'px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white' : 'px-2 py-0.5 rounded text-xs text-blue-300 hover:text-white';
+      document.getElementById('btnCurrencyGHS').className = mode === 'GHS' ? 'px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white' : 'px-2 py-0.5 rounded text-xs text-blue-300 hover:text-white';
+      document.getElementById('btnCurrencyUSD').className = mode === 'USD' ? 'px-2 py-0.5 rounded text-xs font-bold bg-blue-600 text-white' : 'px-2 py-0.5 rounded text-xs text-blue-300 hover:text-white';
+      renderDashboard();
+      renderBOQ();
+      renderHistory();
+    }
+
+    function switchTab(tabId) {
+      const tabs = ['dashboard', 'drawings', 'boq', 'history', 'schedule', 'procurement', 'financial', 'sensitivity', 'montecarlo', 'settings'];
+      tabs.forEach(t => {
+        const el = document.getElementById(`tab-${t}`);
+        const nav = document.getElementById(`nav-${t}`);
+        if (el) el.classList.add('hidden');
+        if (nav) nav.className = 'py-3 px-1 hover:text-blue-600 transition flex items-center space-x-1.5 whitespace-nowrap';
+      });
+      const activeEl = document.getElementById(`tab-${tabId}`);
+      const activeNav = document.getElementById(`nav-${tabId}`);
+      if (activeEl) activeEl.classList.remove('hidden');
+      if (activeNav) activeNav.className = 'py-3 px-1 tab-active transition flex items-center space-x-1.5 whitespace-nowrap';
+      if (tabId === 'history') {
+        renderHistory();
+      }
+    }
+
+    // Data Loaders
+    async function loadInitialData() {
+      try {
+        const [pRes, fRes, bRes, sRes, prRes, dListRes, snRes, mRes, hRes] = await Promise.all([
+          fetch('/api/project/parameters').then(r => r.json()),
+          fetch('/api/project/financials').then(r => r.json()),
+          fetch('/api/project/boq').then(r => r.json()),
+          fetch('/api/project/schedule').then(r => r.json()),
+          fetch('/api/project/procurement').then(r => r.json()),
+          fetch('/api/project/drawings/list').then(r => r.json()),
+          fetch('/api/project/sensitivities').then(r => r.json()),
+          fetch('/api/project/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({iterations: 10000})}).then(r => r.json()),
+          fetch('/api/project/history').then(r => r.json())
+        ]);
+
+        appData.parameters = pRes;
+        appData.financials = fRes;
+        appData.boq = bRes;
+        appData.schedule = sRes;
+        appData.procurement = prRes;
+        appData.drawingsList = dListRes;
+        appData.sensitivities = snRes;
+        appData.monteCarlo = mRes;
+        appData.history = hRes;
+
+        document.getElementById('headerFxDisplay').innerText = Number(pRes.exchange_rate_ghs_usd).toFixed(2);
+
+        populateSettingsForm();
+        populateDrawingDropdowns();
+        await fetchDrawingAnalysis();
+        renderDashboard();
+        renderBOQ();
+        renderHistory();
+        renderSchedule();
+        renderProcurement();
+        renderFinancials();
+        renderSensitivities();
+        renderMonteCarlo();
+      } catch (err) {
+        console.error('Failed to load initial project data:', err);
+      }
+    }
+
+    function renderDashboard() {
+      const f = appData.financials;
+      if (!f) return;
+
+      // Recommendation Banner
+      const rec = f.recommendation;
+      const hero = document.getElementById('recHeroCard');
+      const badge = document.getElementById('recDecisionBadge');
+      const icon = document.getElementById('recBadgeIcon');
+      
+      badge.innerText = rec.decision;
+      document.getElementById('recStatusDesc').innerText = rec.status_description;
+      document.getElementById('recKeyAdvice').innerText = rec.action_recommendations.join(' ');
+      document.getElementById('dashBreakEven').innerText = `$${Number(f.revenue_profitability.break_even_price_per_unit_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+
+      if (rec.classification === 'GREEN') {
+        hero.className = 'bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-emerald-500 bg-emerald-50/20';
+        badge.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-emerald-600 text-white';
+        icon.className = 'w-14 h-14 rounded-full flex items-center justify-center text-white bg-emerald-600 text-2xl shadow';
+        icon.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
+      } else if (rec.classification === 'AMBER') {
+        hero.className = 'bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-amber-500 bg-amber-50/20';
+        badge.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-amber-600 text-white';
+        icon.className = 'w-14 h-14 rounded-full flex items-center justify-center text-white bg-amber-600 text-2xl shadow';
+        icon.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+      }
+
+      // KPI Numbers
+      document.getElementById('dashBudgetGHS').innerText = `GHS ${Number(f.costs.total_construction_budget_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('dashBudgetUSD').innerText = `$${Number(f.costs.total_construction_budget_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+      document.getElementById('dashContingencyVal').innerText = `GHS ${Number(f.costs.contingency_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+
+      document.getElementById('dashTdcGHS').innerText = `GHS ${Number(f.costs.total_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('dashTdcUSD').innerText = `$${Number(f.costs.total_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+      document.getElementById('dashFinancingVal').innerText = `GHS ${Number(f.costs.total_financing_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+
+      document.getElementById('dashProfitGHS').innerText = `GHS ${Number(f.revenue_profitability.net_development_profit_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('dashProfitUSD').innerText = `$${Number(f.revenue_profitability.net_development_profit_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+      document.getElementById('dashRoiVal').innerText = `${(f.revenue_profitability.roi * 100).toFixed(1)}%`;
+      document.getElementById('dashRoeVal').innerText = `${(f.revenue_profitability.roe * 100).toFixed(1)}%`;
+
+      document.getElementById('dashCostM2').innerText = `GHS ${Number(f.costs.cost_per_m2_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})} / m² ($${Number(f.costs.cost_per_m2_usd).toFixed(0)}/m²)`;
+      document.getElementById('dashCostSqft').innerText = `GHS ${Number(f.costs.cost_per_sqft_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})} / sqft ($${Number(f.costs.cost_per_sqft_usd).toFixed(0)}/sqft)`;
+      document.getElementById('dashIrrVal').innerText = f.revenue_profitability.project_irr ? `${(f.revenue_profitability.project_irr * 100).toFixed(1)}%` : 'N/A';
+      document.getElementById('dashEqIrrVal').innerText = f.revenue_profitability.equity_irr ? `${(f.revenue_profitability.equity_irr * 100).toFixed(1)}%` : 'N/A';
+
+      // Unverified flags
+      if (f.flags && f.flags.length > 0) {
+        document.getElementById('unverifiedWarningBanner').classList.remove('hidden');
+        document.getElementById('unverifiedBannerText').innerText = f.flags.map(x => x.message).join(' ');
+      } else {
+        document.getElementById('unverifiedWarningBanner').classList.add('hidden');
+      }
+
+      // Render Cost Breakdown Chart
+      renderCostChart(f.costs);
+    }
+
+    function renderCostChart(costs) {
+      const ctx = document.getElementById('chartCostBreakdown').getContext('2d');
+      if (chartCostInstance) chartCostInstance.destroy();
+      chartCostInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Direct Construction', '10% Contingency', 'Land Cost', 'Financing Cost', 'Prof. & Permits', 'Sales & Legal'],
+          datasets: [{
+            label: 'Cost (GHS)',
+            data: [
+              costs.direct_construction_cost_ghs,
+              costs.contingency_ghs,
+              costs.land_acquisition_cost_ghs,
+              costs.total_financing_cost_ghs,
+              costs.professional_fees_ghs + costs.statutory_permits_ghs,
+              costs.sales_commission_ghs + costs.legal_and_closing_ghs
+            ],
+            backgroundColor: ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            y: {
+              ticks: {
+                callback: function(v) { return 'GHS ' + (v/1000) + 'k'; }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function populateDrawingDropdowns() {
+      const fileSel = document.getElementById('selDrawingFile');
+      if (!fileSel) return;
+      fileSel.innerHTML = '';
+      appData.drawingsList.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.file_name;
+        opt.innerText = `${d.file_name} (${d.file_type}, ${d.total_pages} page(s))`;
+        if (d.file_name === activeDrawingFile) opt.selected = true;
+        fileSel.appendChild(opt);
+      });
+      populatePageDropdown();
+    }
+
+    function populatePageDropdown() {
+      const pageSel = document.getElementById('selDrawingPage');
+      if (!pageSel) return;
+      pageSel.innerHTML = '';
+      const curDoc = appData.drawingsList.find(d => d.file_name === activeDrawingFile);
+      const totalPages = curDoc ? curDoc.total_pages : 1;
+      for (let p = 1; p <= totalPages; p++) {
+        const opt = document.createElement('option');
+        opt.value = p;
+        let label = `Page / Sheet ${p}`;
+        if (activeDrawingFile.includes('Architectural')) {
+          if (p === 2) label = 'Page 2: Block & Site Plan';
+          if (p === 3) label = 'Page 3: Ground Floor Plan';
+          if (p === 4) label = 'Page 4: First Floor Plan';
+          if (p === 5) label = 'Page 5: Roof Plan';
+          if (p === 6) label = 'Page 6: Section A-A';
+          if (p === 12) label = 'Page 12: Septic & Soakaway';
+          if (p === 13) label = 'Page 13: Fence Wall';
+        }
+        opt.innerText = label;
+        if (p === activeDrawingPage) opt.selected = true;
+        pageSel.appendChild(opt);
+      }
+    }
+
+    async function onDrawingFileChanged(filename) {
+      activeDrawingFile = filename;
+      activeDrawingPage = 1;
+      populatePageDropdown();
+      await fetchDrawingAnalysis();
+    }
+
+    async function onDrawingPageChanged(pageNum) {
+      activeDrawingPage = parseInt(pageNum);
+      await fetchDrawingAnalysis();
+    }
+
+    async function onDrawingScaleChanged(scale) {
+      activeDrawingScale = scale;
+      await fetchDrawingAnalysis();
+    }
+
+    async function fetchDrawingAnalysis() {
+      try {
+        const res = await fetch(`/api/project/drawings/analyze?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&scale=${encodeURIComponent(activeDrawingScale)}`).then(r => r.json());
+        appData.drawings = res;
+        
+        // Update Plan Image
+        const imgEl = document.getElementById('drawingImage');
+        imgEl.src = `/api/project/drawings/render-file?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&t=${Date.now()}`;
+        
+        // Update summary badges
+        document.getElementById('takeoffGfaDisplay').innerText = res.gross_floor_area_m2.toFixed(1);
+        document.getElementById('takeoffNetDisplay').innerText = res.net_usable_floor_area_m2.toFixed(1);
+        document.getElementById('takeoffExtWallDisplay').innerText = res.external_wall_length_m.toFixed(1);
+
+        renderDrawings();
+      } catch (err) {
+        console.error('Failed to analyze drawing:', err);
+      }
+    }
+
+    async function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const banner = document.getElementById('drawingStatusBanner');
+      const bannerText = document.getElementById('drawingStatusText');
+      banner.classList.remove('hidden');
+      bannerText.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Ingesting and extracting dimensions from <b>${file.name}</b>...`;
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const res = await fetch('/api/project/drawings/upload', {
+          method: 'POST',
+          body: formData
+        }).then(r => r.json());
+
+        if (res.status === 'SUCCESS') {
+          bannerText.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> ${res.message}`;
+          // Refresh drawing list
+          appData.drawingsList = await fetch('/api/project/drawings/list').then(r => r.json());
+          activeDrawingFile = res.drawing.file_name;
+          activeDrawingPage = 1;
+          populateDrawingDropdowns();
+          await fetchDrawingAnalysis();
+        } else {
+          bannerText.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-600 mr-1"></i> Upload failed: ${res.detail || 'Unknown error'}`;
+        }
+      } catch (err) {
+        bannerText.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-600 mr-1"></i> Upload error: ${err.message}`;
+      }
+    }
+
+    async function syncTakeoffToBudget() {
+      if (!appData.drawings) return;
+      const gfa = appData.drawings.gross_floor_area_m2;
+      const extWall = appData.drawings.external_wall_length_m;
+
+      const btn = document.getElementById('btnSyncBudget');
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Syncing...`;
+
+      try {
+        const res = await fetch('/api/project/drawings/sync', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            gross_floor_area_m2: gfa,
+            external_wall_length_m: extWall,
+            filename: activeDrawingFile,
+            notes: `Takeoff synchronized from ${activeDrawingFile} (Page ${activeDrawingPage}, Scale ${activeDrawingScale})`
+          })
+        }).then(r => r.json());
+
+        btn.innerHTML = `<i class="fa-solid fa-check mr-1"></i> Synced!`;
+        setTimeout(() => {
+          btn.innerHTML = `<i class="fa-solid fa-arrows-rotate mr-1"></i> Sync Takeoff to BOQ`;
+        }, 2500);
+
+        // Reload project calculations
+        await loadInitialData();
+        const revTag = res.snapshot ? ` [Revision ${res.snapshot.revision_tag} Logged]` : '';
+        alert(`Successfully synced ${gfa} m² GFA from plan to Project BOQ, Cash Flow & Financial Model!${revTag}`);
+      } catch (err) {
+        alert('Sync error: ' + err.message);
+        btn.innerHTML = `<i class="fa-solid fa-arrows-rotate mr-1"></i> Sync Takeoff to BOQ`;
+      }
+    }
+
+    function renderDrawings() {
+      const d = appData.drawings;
+      if (!d) return;
+
+      const svg = document.getElementById('drawingSvgOverlay');
+      svg.innerHTML = '';
+
+      const tbody = document.getElementById('tblMeasurementsBody');
+      tbody.innerHTML = '';
+
+      d.measurements.forEach((m, idx) => {
+        // Add to SVG if polygon exists
+        if (m.polygon_coords && m.polygon_coords.length >= 3) {
+          const ptsStr = m.polygon_coords.map(pt => `${pt[0]},${pt[1]}`).join(' ');
+          const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          poly.setAttribute('points', ptsStr);
+          const color = m.rag_status === 'GREEN' ? '#16a34a' : (m.rag_status === 'AMBER' ? '#d97706' : '#dc2626');
+          poly.setAttribute('fill', color);
+          poly.setAttribute('fill-opacity', '0.22');
+          poly.setAttribute('stroke', color);
+          poly.setAttribute('stroke-width', '1.5');
+          poly.setAttribute('class', 'interactive-poly');
+          poly.onclick = () => openDimModal(m);
+          svg.appendChild(poly);
+        }
+
+        // Add to Table
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition cursor-pointer';
+
+        const ragClass = m.rag_status === 'GREEN' ? 'rag-green' : (m.rag_status === 'AMBER' ? 'rag-amber' : 'rag-red');
+        tr.innerHTML = `
+          <td class="py-2 px-3 font-mono text-slate-700 font-bold" onclick="openDimModalById('${m.annotation_id}')">${m.annotation_id}</td>
+          <td class="py-2 px-3" onclick="openDimModalById('${m.annotation_id}')"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700">${m.element_category}</span></td>
+          <td class="py-2 px-3 font-semibold text-slate-800" onclick="openDimModalById('${m.annotation_id}')">${m.element_name}</td>
+          <td class="py-2 px-3 font-mono text-blue-700" onclick="openDimModalById('${m.annotation_id}')">${m.dimension_string}</td>
+          <td class="py-2 px-3 font-bold text-slate-900" onclick="openDimModalById('${m.annotation_id}')">${m.extracted_value}</td>
+          <td class="py-2 px-3" onclick="openDimModalById('${m.annotation_id}')">${m.unit}</td>
+          <td class="py-2 px-3" onclick="openDimModalById('${m.annotation_id}')">${(m.confidence_score * 100).toFixed(0)}%</td>
+          <td class="py-2 px-3" onclick="openDimModalById('${m.annotation_id}')"><span class="px-2 py-0.5 rounded border text-[10px] font-bold ${ragClass}">${m.rag_status}</span></td>
+          <td class="py-2 px-3 text-slate-500 truncate max-w-xs" onclick="openDimModalById('${m.annotation_id}')">${m.notes}</td>
+          <td class="py-2 px-2 text-center">
+            <button onclick="openDimModalById('${m.annotation_id}')" class="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded font-semibold text-[11px]">
+              <i class="fa-solid fa-pen-to-square"></i>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function openDimModalById(id) {
+      const m = appData.drawings.measurements.find(x => x.annotation_id === id);
+      if (m) openDimModal(m);
+    }
+
+    function openDimModal(m) {
+      document.getElementById('modalTitle').innerText = `Edit: ${m.element_name}`;
+      document.getElementById('inpModalId').value = m.annotation_id;
+      document.getElementById('selModalCategory').value = m.element_category;
+      document.getElementById('inpModalName').value = m.element_name;
+      document.getElementById('inpModalDim').value = m.dimension_string;
+      document.getElementById('inpModalVal').value = m.extracted_value;
+      document.getElementById('selModalUnit').value = m.unit;
+      document.getElementById('selModalRag').value = m.rag_status;
+      document.getElementById('inpModalNotes').value = m.notes;
+      document.getElementById('modalPolygonCoords').value = JSON.stringify(m.polygon_coords || []);
+      document.getElementById('dimModal').classList.remove('hidden');
+    }
+
+    function openAddMeasurementModal() {
+      const nextNum = appData.drawings ? (appData.drawings.measurements.length + 1) : 1;
+      document.getElementById('modalTitle').innerText = 'Add New Measurement / Room Takeoff';
+      document.getElementById('inpModalId').value = `RM-${activeDrawingPage.toString().padStart(2, '0')}-${nextNum.toString().padStart(2, '0')}`;
+      document.getElementById('selModalCategory').value = 'ROOM';
+      document.getElementById('inpModalName').value = '';
+      document.getElementById('inpModalDim').value = '';
+      document.getElementById('inpModalVal').value = '';
+      document.getElementById('selModalUnit').value = 'm²';
+      document.getElementById('selModalRag').value = 'GREEN';
+      document.getElementById('inpModalNotes').value = 'User manual measurement addition';
+      document.getElementById('modalPolygonCoords').value = JSON.stringify([[480, 200], [600, 200], [600, 300], [480, 300]]);
+      document.getElementById('dimModal').classList.remove('hidden');
+    }
+
+    async function saveMeasurementFromModal(e) {
+      e.preventDefault();
+      const payload = {
+        filename: activeDrawingFile,
+        page: activeDrawingPage,
+        annotation_id: document.getElementById('inpModalId').value,
+        element_category: document.getElementById('selModalCategory').value,
+        element_name: document.getElementById('inpModalName').value,
+        dimension_string: document.getElementById('inpModalDim').value,
+        extracted_value: parseFloat(document.getElementById('inpModalVal').value),
+        unit: document.getElementById('selModalUnit').value,
+        rag_status: document.getElementById('selModalRag').value,
+        notes: document.getElementById('inpModalNotes').value,
+        polygon_coords: JSON.parse(document.getElementById('modalPolygonCoords').value || '[]')
+      };
+
+      try {
+        const res = await fetch('/api/project/drawings/annotation', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+
+        closeDimModal();
+        await fetchDrawingAnalysis();
+      } catch (err) {
+        alert('Failed to save measurement: ' + err.message);
+      }
+    }
+
+    function closeDimModal() {
+      document.getElementById('dimModal').classList.add('hidden');
+    }
+
+    function renderBOQ() {
+      const b = appData.boq;
+      if (!b) return;
+
+      document.getElementById('boqReconciledGrandTotal').innerText = `GHS ${Number(b.grand_total_essential_ghs).toLocaleString()} ($${Number(b.grand_total_essential_usd).toLocaleString()} USD)`;
+
+      const tbody = document.getElementById('tblBoqBody');
+      tbody.innerHTML = '';
+
+      b.items.forEach(it => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+
+        const confClass = it.measurement_confidence === 'GREEN' ? 'rag-green' : (it.measurement_confidence === 'AMBER' ? 'rag-amber' : 'rag-red');
+        const statColor = it.procurement_status === 'DELIVERED' ? 'bg-emerald-100 text-emerald-800' : (it.procurement_status === 'PO_ISSUED' ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-700');
+
+        tr.innerHTML = `
+          <td class="py-2 px-2 text-center font-mono font-bold text-slate-700">${it.item_number}</td>
+          <td class="py-2 px-3 text-slate-600">${it.phase}</td>
+          <td class="py-2 px-4 font-semibold text-slate-900">${it.work_description}</td>
+          <td class="py-2 px-3 text-slate-500">${it.material_specification}</td>
+          <td class="py-2 px-2 text-center text-slate-600">${it.unit}</td>
+          <td class="py-2 px-2 text-right font-mono">${it.quantity.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${it.material_unit_cost.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${it.labour_unit_cost.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${it.equipment_unit_cost.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${it.transportation_cost.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono font-bold text-slate-800">${it.total_unit_rate.toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-blue-800">GHS ${it.total_cost_ghs.toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono text-slate-600">$${it.total_cost_usd.toLocaleString()}</td>
+          <td class="py-2 px-3 text-slate-600">${it.supplier}</td>
+          <td class="py-2 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${confClass}">${it.measurement_confidence}</span></td>
+          <td class="py-2 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${statColor}">${it.procurement_status}</span></td>
+          <td class="py-2 px-2 text-right font-mono text-slate-700">${it.actual_expenditure_ghs > 0 ? it.actual_expenditure_ghs.toLocaleString() : '-'}</td>
+          <td class="py-2 px-2 text-right font-mono ${it.cost_variance_ghs > 0 ? 'text-rose-600' : 'text-emerald-600'}">${it.cost_variance_ghs !== 0 ? it.cost_variance_ghs.toLocaleString() : '-'}</td>
+          <td class="py-2 px-3 text-slate-500 truncate max-w-xs">${it.remarks}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function filterBoqTable() {
+      const q = document.getElementById('boqSearch').value.toLowerCase();
+      const rows = document.querySelectorAll('#tblBoqBody tr');
+      rows.forEach(r => {
+        const text = r.innerText.toLowerCase();
+        r.style.display = text.includes(q) ? '' : 'none';
+      });
+    }
+
+    function renderSchedule() {
+      const s = appData.schedule;
+      if (!s) return;
+
+      document.getElementById('schedDailyDelayCost').innerText = `GHS ${s.delay_cost_impact.daily_total_delay_cost_ghs.toLocaleString()} / day ($${s.delay_cost_impact.daily_total_delay_cost_usd} USD/day)`;
+
+      // Milestones Roadmap
+      const mContainer = document.getElementById('milestonesContainer');
+      mContainer.innerHTML = '';
+      s.milestones.forEach(m => {
+        const card = document.createElement('div');
+        const color = m.status === 'COMPLETED' ? 'border-emerald-500 bg-emerald-50/50' : (m.status === 'ON_TRACK' ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-slate-50');
+        const tag = m.status === 'COMPLETED' ? 'bg-emerald-600 text-white' : (m.status === 'ON_TRACK' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700');
+        card.className = `border rounded-lg p-3 text-xs flex flex-col justify-between ${color}`;
+        card.innerHTML = `
+          <div>
+            <span class="text-[10px] font-mono font-bold text-slate-500">${m.date}</span>
+            <div class="font-bold text-slate-800 mt-1">${m.title}</div>
+          </div>
+          <div class="mt-2 flex justify-between items-center">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${tag}">${m.status}</span>
+            <span class="text-[10px] text-rose-600 font-bold">Critical</span>
+          </div>
+        `;
+        mContainer.appendChild(card);
+      });
+
+      // WBS Table
+      const tbody = document.getElementById('tblScheduleBody');
+      tbody.innerHTML = '';
+      s.tasks.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-mono font-bold text-slate-700">${t.wbs_code}</td>
+          <td class="py-2.5 px-4 font-semibold text-slate-900">${t.task_name}</td>
+          <td class="py-2.5 px-3 text-slate-600">${t.contractor}</td>
+          <td class="py-2.5 px-3 font-mono text-slate-500">${t.start_date} &rarr; ${t.end_date}</td>
+          <td class="py-2.5 px-2 text-center font-bold">${t.duration_days}</td>
+          <td class="py-2.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${t.is_critical_path ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'}">${t.is_critical_path ? 'YES' : 'NO'}</span></td>
+          <td class="py-2.5 px-3 text-right font-mono">GHS ${t.planned_value_ghs.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono">GHS ${t.earned_value_ghs.toLocaleString()}</td>
+          <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${t.progress_pct === 100 ? 'bg-emerald-100 text-emerald-800' : (t.progress_pct > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600')}">${t.progress_pct}%</span></td>
+          <td class="py-2.5 px-3 text-slate-500 truncate max-w-xs">${t.inspection_checkpoint}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderProcurement() {
+      const pr = appData.procurement;
+      if (!pr) return;
+
+      // Alerts
+      const aContainer = document.getElementById('procurementAlertsContainer');
+      aContainer.innerHTML = '';
+      pr.alerts.forEach(a => {
+        const div = document.createElement('div');
+        const color = a.severity === 'WARNING' ? 'bg-amber-50 border-amber-300 text-amber-800' : (a.severity === 'CRITICAL' ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-blue-50 border-blue-300 text-blue-800');
+        const icon = a.severity === 'WARNING' ? 'fa-triangle-exclamation text-amber-600' : 'fa-circle-info text-blue-600';
+        div.className = `border-l-4 rounded-r-lg p-3 text-xs flex items-center justify-between ${color}`;
+        div.innerHTML = `
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid ${icon}"></i>
+            <span class="font-semibold">${a.message}</span>
+          </div>
+          <span class="text-[10px] opacity-75 font-mono">${a.created_at}</span>
+        `;
+        aContainer.appendChild(div);
+      });
+
+      // 3-Way RFQ Comparisons
+      const rContainer = document.getElementById('rfqContainer');
+      rContainer.innerHTML = '';
+      pr.rfqs.forEach(rfq => {
+        const card = document.createElement('div');
+        card.className = 'border border-slate-200 rounded-xl p-4 bg-white shadow-sm flex flex-col justify-between text-xs';
+        let suppliersHtml = '';
+        rfq.suppliers.forEach(s => {
+          suppliersHtml += `
+            <div class="border-b py-1.5 last:border-b-0">
+              <div class="flex justify-between font-semibold"><span>${s.name}</span><span class="text-blue-700">GHS ${s.total_ghs.toLocaleString()}</span></div>
+              <div class="flex justify-between text-[11px] text-slate-500"><span>Lead time: ${s.lead_time_days} days</span><span>Rating: ${s.quality_rating}</span></div>
+            </div>
+          `;
+        });
+        card.innerHTML = `
+          <div>
+            <div class="flex justify-between items-center mb-2">
+              <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">${rfq.material_category}</span>
+              <span class="font-bold text-emerald-600">Saved GHS ${rfq.savings_ghs.toLocaleString()}</span>
+            </div>
+            <h4 class="font-bold text-slate-900 text-sm mb-2">${rfq.item_description}</h4>
+            <div class="space-y-1 mb-3">${suppliersHtml}</div>
+          </div>
+          <div class="pt-2 border-t mt-2 flex justify-between items-center text-[11px]">
+            <span class="text-slate-500">Rec: <b class="text-slate-800">${rfq.recommended_supplier}</b></span>
+            <span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">${rfq.status}</span>
+          </div>
+        `;
+        rContainer.appendChild(card);
+      });
+
+      // Inventory Table
+      const tbody = document.getElementById('tblInventoryBody');
+      tbody.innerHTML = '';
+      pr.inventory.forEach(inv => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+        const wasteColor = inv.wastage_status === 'NORMAL' ? 'text-emerald-700 font-bold' : (inv.wastage_status === 'ELEVATED' ? 'text-amber-700 font-bold' : 'text-rose-700 font-bold');
+        const reorderBadge = inv.reorder_alert ? '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">REORDER NOW</span>' : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium text-[10px]">OK</span>';
+
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-mono font-bold text-slate-700">${inv.item_code}</td>
+          <td class="py-2.5 px-4 font-semibold text-slate-900">${inv.material_name}</td>
+          <td class="py-2.5 px-2 text-center text-slate-500">${inv.unit}</td>
+          <td class="py-2.5 px-3 text-right font-mono">${inv.total_received.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono">${inv.expected_consumption.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-800">${inv.actual_consumption.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">${inv.remaining_stock.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono text-slate-500">${inv.reorder_level.toLocaleString()}</td>
+          <td class="py-2.5 px-2 text-center font-mono ${wasteColor}">${inv.wastage_percentage.toFixed(2)}%</td>
+          <td class="py-2.5 px-2 text-center">${reorderBadge}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      // China Sourcing Comparative Table & Summary
+      if (pr.china_sourcing) {
+        const cs = pr.china_sourcing;
+        const sum = cs.summary;
+        const sumLocG = document.getElementById('chinaSumLocalGhs');
+        if (sumLocG) sumLocG.innerText = `GHS ${Number(sum.total_local_procurement_ghs).toLocaleString()}`;
+        const sumLocU = document.getElementById('chinaSumLocalUsd');
+        if (sumLocU) sumLocU.innerText = `$${Number(sum.total_local_procurement_usd).toLocaleString()} USD`;
+        const sumLandG = document.getElementById('chinaSumLandedGhs');
+        if (sumLandG) sumLandG.innerText = `GHS ${Number(sum.total_china_landed_ghs).toLocaleString()}`;
+        const sumLandU = document.getElementById('chinaSumLandedUsd');
+        if (sumLandU) sumLandU.innerText = `$${Number(sum.total_china_landed_usd).toLocaleString()} USD`;
+        const sumSavG = document.getElementById('chinaSumSavingsGhs');
+        if (sumSavG) sumSavG.innerText = `GHS ${Number(sum.net_procurement_savings_ghs).toLocaleString()}`;
+        const sumSavU = document.getElementById('chinaSumSavingsUsd');
+        if (sumSavU) sumSavU.innerText = `$${Number(sum.net_procurement_savings_usd).toLocaleString()} USD`;
+        const sumSavP = document.getElementById('chinaSumSavingsPct');
+        if (sumSavP) sumSavP.innerText = `${sum.average_savings_percentage}% Net`;
+
+        const isChinaActive = appData.parameters && appData.parameters.china_sourcing_enabled;
+        const btn = document.getElementById('btnToggleChinaProc');
+        const txt = document.getElementById('txtToggleChinaProc');
+        if (btn && txt) {
+          if (isChinaActive) {
+            btn.className = 'px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition';
+            txt.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i> China Sourcing Active in BOQ';
+          } else {
+            btn.className = 'px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow flex items-center gap-1.5 transition';
+            txt.innerHTML = '<i class="fa-solid fa-ship mr-1"></i> Apply China Sourcing to BOQ Model';
+          }
+        }
+
+        const csBody = document.getElementById('tblChinaSourcingBody');
+        if (csBody) {
+          csBody.innerHTML = '';
+          cs.packages.forEach(pkg => {
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-slate-50 transition';
+            const totalDutyFreightGhs = pkg.customs_duty_ghs + pkg.port_clearing_ghs + pkg.local_haulage_ghs;
+            tr.innerHTML = `
+              <td class="py-2.5 px-3">
+                <span class="font-bold text-slate-900 block">${pkg.package_name}</span>
+                <span class="text-[10px] text-slate-500">${pkg.quantity}</span>
+              </td>
+              <td class="py-2.5 px-3">
+                <span class="font-semibold text-slate-700">${pkg.origin_hub}</span>
+              </td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-800">$${pkg.china_fob_usd.toLocaleString()}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-600">GHS ${Number(totalDutyFreightGhs).toLocaleString(undefined, {maximumFractionDigits: 0})}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">GHS ${Number(pkg.china_landed_total_ghs).toLocaleString()}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-700">GHS ${Number(pkg.local_accra_total_ghs).toLocaleString()}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">+GHS ${Number(pkg.savings_ghs).toLocaleString()}</td>
+              <td class="py-2.5 px-2 text-center font-bold text-emerald-700">${pkg.savings_pct}%</td>
+              <td class="py-2.5 px-3 text-[11px]">
+                <span class="font-semibold text-slate-800">${pkg.lead_time_days} days transit</span>
+                <span class="text-slate-500 block">${pkg.procurement_window}</span>
+              </td>
+            `;
+            csBody.appendChild(tr);
+          });
+        }
+      }
+    }
+
+    function renderFinancials() {
+      const f = appData.financials;
+      if (!f) return;
+
+      document.getElementById('selFinancingStructure').value = f.financing.structure_code;
+      document.getElementById('finLoanPrincipal').innerText = `GHS ${Number(f.financing.loan_principal_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('finEquityRequired').innerText = `GHS ${Number(f.financing.equity_required_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('finTotalInterest').innerText = `GHS ${Number(f.financing.total_interest_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+      document.getElementById('finOriginationFee').innerText = `GHS ${Number(f.financing.origination_fee_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+
+      // Target Prices Grid
+      const tGrid = document.getElementById('targetPricesGrid');
+      tGrid.innerHTML = '';
+      f.revenue_profitability.target_selling_prices.forEach(tp => {
+        const card = document.createElement('div');
+        card.className = 'border rounded-lg p-3 bg-slate-50 text-xs';
+        card.innerHTML = `
+          <span class="text-slate-500 font-semibold">${tp.target_margin_pct}% Net Profit Margin Target:</span>
+          <div class="text-base font-bold text-blue-900 mt-1">$${Number(tp.selling_price_usd_per_unit).toLocaleString(undefined, {maximumFractionDigits: 0})} USD</div>
+          <span class="text-[11px] text-slate-600">GHS ${Number(tp.selling_price_ghs_per_unit).toLocaleString(undefined, {maximumFractionDigits: 0})}</span>
+        `;
+        tGrid.appendChild(card);
+      });
+
+      // Monthly Cash Flow Table
+      const tbody = document.getElementById('tblCashFlowBody');
+      tbody.innerHTML = '';
+      const cf = f.cash_flow;
+      cf.periods.forEach((p, idx) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+        tr.innerHTML = `
+          <td class="py-2 px-3 font-semibold text-slate-800">${p}</td>
+          <td class="py-2 px-3 text-right font-mono">GHS ${Number(cf.project_capex_ghs[idx]).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono">GHS ${Number(cf.loan_drawdowns_ghs[idx]).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono text-rose-700">GHS ${Number(cf.loan_interest_ghs[idx]).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold ${cf.project_net_cash_flows_ghs[idx] >= 0 ? 'text-emerald-700' : 'text-slate-700'}">GHS ${Number(cf.project_net_cash_flows_ghs[idx]).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold ${cf.equity_net_cash_flows_ghs[idx] >= 0 ? 'text-emerald-700' : 'text-rose-700'}">GHS ${Number(cf.equity_net_cash_flows_ghs[idx]).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold ${cf.equity_net_cash_flows_usd[idx] >= 0 ? 'text-emerald-700' : 'text-rose-700'}">$${Number(cf.equity_net_cash_flows_usd[idx]).toLocaleString()}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function changeFinancingStructure(structCode) {
+      await fetch('/api/project/parameters', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({financing_structure: structCode})
+      });
+      loadInitialData();
+    }
+
+    function renderSensitivities() {
+      const s = appData.sensitivities;
+      if (!s) return;
+
+      // Selling Price vs Construction Cost Table
+      const tbl = document.getElementById('tblSensitivityHeatmap');
+      let html = '<thead class="bg-slate-100 font-bold text-slate-800"><tr><th class="py-2 px-3 text-left">Cost Multiplier \\ Price</th>';
+      s.price_vs_cost_headers.forEach(h => html += `<th class="py-2 px-3">${h}</th>`);
+      html += '</tr></thead><tbody class="divide-y divide-slate-200 bg-white">';
+
+      s.cost_multipliers_labels.forEach((lbl, rIdx) => {
+        html += `<tr><td class="py-2.5 px-3 text-left font-semibold text-slate-800 bg-slate-50">${lbl}</td>`;
+        s.roi_matrix_pct[rIdx].forEach((roi, cIdx) => {
+          const color = roi >= 30 ? 'bg-emerald-100 text-emerald-900 font-bold' : (roi >= 15 ? 'bg-amber-100 text-amber-900 font-semibold' : 'bg-rose-100 text-rose-900 font-bold');
+          html += `<td class="py-2 px-3 ${color}">${roi.toFixed(1)}%</td>`;
+        });
+        html += '</tr>';
+      });
+      html += '</tbody>';
+      tbl.innerHTML = html;
+
+      // Debt ROE Heatmap
+      const tblDebt = document.getElementById('tblDebtRoeHeatmap');
+      let debtHtml = '<thead class="bg-slate-100 font-bold text-slate-800"><tr><th class="py-2 px-3 text-left">Borrowing Rate \\ Debt %</th>';
+      s.debt_ratio_headers.forEach(h => debtHtml += `<th class="py-2 px-3">${h}</th>`);
+      debtHtml += '</tr></thead><tbody class="divide-y divide-slate-200 bg-white">';
+
+      s.interest_rate_labels.forEach((lbl, rIdx) => {
+        debtHtml += `<tr><td class="py-2.5 px-3 text-left font-semibold text-slate-800 bg-slate-50">${lbl}</td>`;
+        s.debt_roe_matrix_pct[rIdx].forEach((roe, cIdx) => {
+          const color = roe >= 100 ? 'bg-emerald-100 text-emerald-900 font-bold' : (roe >= 30 ? 'bg-blue-100 text-blue-900 font-semibold' : 'bg-slate-100 text-slate-800');
+          debtHtml += `<td class="py-2 px-3 ${color}">${roe.toFixed(1)}%</td>`;
+        });
+        debtHtml += '</tr>';
+      });
+      debtHtml += '</tbody>';
+      tblDebt.innerHTML = debtHtml;
+
+      // FX Sensitivity Body
+      const tbodyFx = document.getElementById('tblFxSensitivityBody');
+      tbodyFx.innerHTML = '';
+      s.fx_sensitivity.forEach(fx => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+        tr.innerHTML = `
+          <td class="py-2 px-3 font-semibold text-slate-800">${fx.multiplier}</td>
+          <td class="py-2 px-3 font-mono">1 USD = ${fx.fx_rate} GHS</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-emerald-700">$${fx.net_profit_usd.toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold">${fx.roi_pct}%</td>
+          <td class="py-2 px-3 text-right font-mono font-bold">${fx.roe_pct}%</td>
+        `;
+        tbodyFx.appendChild(tr);
+      });
+    }
+
+    function renderMonteCarlo() {
+      const mc = appData.monteCarlo;
+      if (!mc) return;
+
+      document.getElementById('mcProbLoss').innerText = `${mc.probabilities.probability_of_financial_loss.toFixed(2)}%`;
+      document.getElementById('mcProbRoi20').innerText = `${mc.probabilities.probability_of_achieving_20pct_roi.toFixed(2)}%`;
+      document.getElementById('mcProbRoi30').innerText = `${mc.probabilities.probability_of_achieving_30pct_roi.toFixed(2)}%`;
+      document.getElementById('mcProbOverrun').innerText = `${mc.probabilities.probability_of_exceeding_construction_budget.toFixed(2)}%`;
+
+      document.getElementById('mcCostP10').innerText = `$${Number(mc.cost_percentiles.p10_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD (GHS ${Number(mc.cost_percentiles.p10_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})})`;
+      document.getElementById('mcCostP50').innerText = `$${Number(mc.cost_percentiles.p50_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD (GHS ${Number(mc.cost_percentiles.p50_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})})`;
+      document.getElementById('mcCostP90').innerText = `$${Number(mc.cost_percentiles.p90_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD (GHS ${Number(mc.cost_percentiles.p90_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})})`;
+
+      document.getElementById('mcContDefault').innerText = `GHS ${Number(mc.contingency_analysis.default_10pct_contingency_ghs).toLocaleString()} ($${Number(mc.contingency_analysis.default_10pct_contingency_usd).toLocaleString()} USD)`;
+      document.getElementById('mcContSimulated').innerText = `GHS ${Number(mc.contingency_analysis.simulated_p90_contingency_ghs).toLocaleString()} (${mc.contingency_analysis.simulated_contingency_percentage.toFixed(1)}%)`;
+      document.getElementById('mcContFinding').innerText = mc.contingency_analysis.contingency_adequacy;
+
+      // Histogram Plot
+      const bins = mc.profitability_distribution.profit_histogram_bins;
+      const ctx = document.getElementById('chartMonteCarloHist').getContext('2d');
+      if (chartHistInstance) chartHistInstance.destroy();
+      chartHistInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: bins.map(b => '$' + Math.round(b.bin_mid_usd / 1000) + 'k'),
+          datasets: [{
+            label: 'Frequency (out of 10,000 runs)',
+            data: bins.map(b => b.frequency),
+            backgroundColor: '#3b82f6',
+            borderRadius: 3
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            x: {
+              title: { display: true, text: 'Simulated Net Profit (USD)' },
+              ticks: { maxTicksLimit: 12 }
+            },
+            y: {
+              title: { display: true, text: 'Simulated Iteration Count' }
+            }
+          }
+        }
+      });
+    }
+
+    async function runMonteCarlo() {
+      const res = await fetch('/api/project/simulate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({iterations: 10000})
+      }).then(r => r.json());
+      appData.monteCarlo = res;
+      renderMonteCarlo();
+    }
+
+    function populateSettingsForm() {
+      const p = appData.parameters;
+      document.getElementById('inpUnitsCount').value = p.units_count;
+      document.getElementById('inpSellingPriceUSD').value = p.expected_selling_price_usd;
+      document.getElementById('inpExchangeRate').value = p.exchange_rate_ghs_usd;
+      document.getElementById('inpInterestRate').value = p.annual_borrowing_rate * 100;
+      document.getElementById('inpContingencyRate').value = p.contingency_rate * 100;
+      document.getElementById('inpLandCostGHS').value = p.land_acquisition_cost_ghs || 180000;
+      document.getElementById('inpEquityGHS').value = p.equity_contribution_ghs || 500000;
+      document.getElementById('inpDurationMonths').value = p.construction_duration_months;
+      document.getElementById('inpHoldingMonths').value = p.holding_period_months;
+
+      if (document.getElementById('inpChinaSourcing')) {
+        document.getElementById('inpChinaSourcing').checked = !!p.china_sourcing_enabled;
+      }
+      if (document.getElementById('selPaintingSpec')) {
+        document.getElementById('selPaintingSpec').value = p.painting_specification || "UPPER_MIDRANGE";
+      }
+      if (document.getElementById('selUtilitiesSpec')) {
+        document.getElementById('selUtilitiesSpec').value = p.utilities_specification || "STANDARD";
+      }
+      if (document.getElementById('inpTempUtilities')) {
+        document.getElementById('inpTempUtilities').value = p.temporary_utilities_ghs || 25000;
+      }
+    }
+
+    async function saveParameters(e) {
+      e.preventDefault();
+      const payload = {
+        units_count: parseInt(document.getElementById('inpUnitsCount').value),
+        expected_selling_price_usd: parseFloat(document.getElementById('inpSellingPriceUSD').value),
+        exchange_rate_ghs_usd: parseFloat(document.getElementById('inpExchangeRate').value),
+        annual_borrowing_rate: parseFloat(document.getElementById('inpInterestRate').value) / 100.0,
+        contingency_rate: parseFloat(document.getElementById('inpContingencyRate').value) / 100.0,
+        land_acquisition_cost_ghs: parseFloat(document.getElementById('inpLandCostGHS').value),
+        equity_contribution_ghs: parseFloat(document.getElementById('inpEquityGHS').value),
+        construction_duration_months: parseInt(document.getElementById('inpDurationMonths').value),
+        holding_period_months: parseInt(document.getElementById('inpHoldingMonths').value),
+        china_sourcing_enabled: document.getElementById('inpChinaSourcing') ? document.getElementById('inpChinaSourcing').checked : false,
+        painting_specification: document.getElementById('selPaintingSpec') ? document.getElementById('selPaintingSpec').value : "UPPER_MIDRANGE",
+        utilities_specification: document.getElementById('selUtilitiesSpec') ? document.getElementById('selUtilitiesSpec').value : "STANDARD",
+        temporary_utilities_ghs: document.getElementById('inpTempUtilities') ? parseFloat(document.getElementById('inpTempUtilities').value) : 25000.0
+      };
+
+      await fetch('/api/project/parameters', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+
+      alert('Project parameters updated successfully. Recalculating system...');
+      loadInitialData();
+      switchTab('dashboard');
+    }
+
+    async function toggleChinaSourcingFromProcurement() {
+      const current = appData.parameters && appData.parameters.china_sourcing_enabled;
+      const target = !current;
+      try {
+        await fetch('/api/project/parameters', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ china_sourcing_enabled: target })
+        });
+        await loadInitialData();
+        const actionText = target
+          ? 'Enabled Direct China Sourcing! Net savings applied across Tiles, Sanitaryware, Kitchen & Doors packages (~GHS 125,000 saved).'
+          : 'Reverted to 100% Local Greater Accra Procurement.';
+        alert(actionText);
+      } catch (err) {
+        alert('Failed to update procurement sourcing: ' + err.message);
+      }
+    }
+
+    function exportReport(type) {
+      window.open(`/api/reports/download/${type}`, '_blank');
+    }
+
+    // -------------------------------------------------------------
+    // PLAN & BOQ REVISION HISTORY & AUDIT TRAIL
+    // -------------------------------------------------------------
+    function renderHistory() {
+      const h = appData.history;
+      if (!h || !h.snapshots) return;
+
+      const snapshots = h.snapshots;
+      const active = snapshots.find(s => s.is_active_baseline) || snapshots[0];
+
+      if (active) {
+        document.getElementById('histActiveTag').innerText = active.revision_tag;
+        document.getElementById('histActivePlanName').innerText = active.plan_name;
+        document.getElementById('histActiveGfa').innerText = active.gross_floor_area_m2.toFixed(1);
+        document.getElementById('histActiveNet').innerText = active.net_usable_floor_area_m2.toFixed(1);
+        document.getElementById('histActiveBudgetGhs').innerText = `GHS ${Number(active.grand_total_budget_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+        document.getElementById('histActiveBudgetUsd').innerText = `$${Number(active.grand_total_budget_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+        const b = document.getElementById('takeoffActiveRevBadge');
+        if (b) b.innerText = active.revision_tag;
+      }
+      document.getElementById('histTotalCount').innerText = snapshots.length;
+
+      const tbody = document.getElementById('tblHistoryBody');
+      tbody.innerHTML = '';
+
+      snapshots.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.className = s.is_active_baseline ? 'bg-blue-50/50 font-medium' : 'hover:bg-slate-50';
+
+        const statusBadge = s.is_active_baseline
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-300"><i class="fa-solid fa-check mr-1"></i>Active Baseline</span>`
+          : `<span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-600 border border-slate-300"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Archived</span>`;
+
+        const actionBtns = s.is_active_baseline
+          ? `<span class="text-[11px] text-emerald-700 font-bold px-2 py-1"><i class="fa-solid fa-circle-check mr-1"></i>Current Model</span>`
+          : `<button onclick="activateRevision('${s.revision_id}')" class="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded text-[11px] transition shadow-sm">Set Active</button>`;
+
+        const fileExt = s.file_type || 'PDF';
+        const fileIcon = fileExt === 'PDF' ? 'fa-file-pdf text-rose-600' : 'fa-file-image text-blue-600';
+
+        tr.innerHTML = `
+          <td class="py-2.5 px-3">
+            <span class="font-bold text-slate-900 font-mono text-xs">${s.revision_tag}</span>
+            <span class="block text-[10px] text-slate-500 font-mono">${s.revision_id}</span>
+          </td>
+          <td class="py-2.5 px-3">
+            <div class="flex items-center space-x-1.5">
+              <i class="fa-solid ${fileIcon} text-sm"></i>
+              <span class="font-semibold text-slate-800">${s.plan_name}</span>
+            </div>
+            <span class="text-[10px] text-slate-500 block truncate max-w-xs" title="${s.revision_notes || ''}">${s.revision_notes || 'Tender set'}</span>
+          </td>
+          <td class="py-2.5 px-3">
+            <span class="text-slate-800 font-medium">${s.author}</span>
+            <span class="block text-[10px] text-slate-500">${s.upload_timestamp}</span>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-800">
+            ${s.gross_floor_area_m2.toFixed(1)}
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono">
+            <div>${formatCurrency(s.essential_direct_cost_ghs, s.essential_direct_cost_usd)}</div>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono text-slate-600">
+            <div>${formatCurrency(s.contingency_10pct_ghs, s.contingency_10pct_usd)}</div>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-700">
+            <div>${formatCurrency(s.grand_total_budget_ghs, s.grand_total_budget_usd)}</div>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono text-slate-700">
+            <div>GHS ${Number(s.cost_per_m2_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}</div>
+            <div class="text-[10px] text-slate-500">$${Number(s.cost_per_m2_usd).toFixed(0)}/m²</div>
+          </td>
+          <td class="py-2.5 px-3 text-center">
+            ${statusBadge}
+          </td>
+          <td class="py-2.5 px-3 text-center">
+            <div class="flex items-center justify-center space-x-1.5">
+              ${actionBtns}
+              <button onclick="openCompareModal('${s.revision_id}')" title="Compare with another revision" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] transition">
+                <i class="fa-solid fa-code-compare"></i>
+              </button>
+              <button onclick="showHistoryBreakdown('${s.revision_id}')" title="View phase subtotals" class="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-[11px] transition">
+                <i class="fa-solid fa-bars"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function showHistoryBreakdown(revId) {
+      const h = appData.history;
+      if (!h || !h.snapshots) return;
+      const snap = h.snapshots.find(s => s.revision_id === revId || s.revision_tag === revId);
+      if (!snap) return;
+
+      const card = document.getElementById('histBreakdownCard');
+      card.classList.remove('hidden');
+      document.getElementById('histDetailRevTag').innerText = `${snap.revision_tag} (${snap.plan_name})`;
+      document.getElementById('histDetailNotes').innerText = snap.revision_notes || 'Takeoff sync and reconciled BOQ snapshot.';
+
+      const tbody = document.getElementById('tblHistDetailBody');
+      tbody.innerHTML = '';
+
+      const phasesGhs = snap.phase_subtotals_ghs || {};
+      const phasesUsd = snap.phase_subtotals_usd || {};
+      const totalDirect = snap.essential_direct_cost_ghs || 1.0;
+
+      for (const [phName, ghsVal] of Object.entries(phasesGhs)) {
+        const usdVal = phasesUsd[phName] || (ghsVal / (snap.exchange_rate || 16.0));
+        const pct = ((ghsVal / totalDirect) * 100).toFixed(1);
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50';
+        tr.innerHTML = `
+          <td class="py-2 px-3 font-semibold text-slate-800">${phName}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-slate-900">GHS ${Number(ghsVal).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+          <td class="py-2 px-3 text-right font-mono text-slate-600">$${Number(usdVal).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+          <td class="py-2 px-3 text-right font-mono text-slate-500">${pct}%</td>
+        `;
+        tbody.appendChild(tr);
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function activateRevision(revId) {
+      if (!confirm(`Are you sure you want to activate Revision ${revId} as the active project baseline?\n\nThis will update the Master GFA and Construction Cost across the entire project model.`)) return;
+
+      try {
+        const res = await fetch(`/api/project/history/activate/${encodeURIComponent(revId)}`, {
+          method: 'POST'
+        }).then(r => r.json());
+
+        if (res.status === 'SUCCESS') {
+          await loadInitialData();
+          alert(`Successfully set ${res.active_snapshot.revision_tag} (${res.active_snapshot.plan_name}) as active project baseline!\nMaster GFA: ${res.active_snapshot.gross_floor_area_m2} m²`);
+        } else {
+          alert('Activation failed: ' + (res.detail || 'Unknown error'));
+        }
+      } catch (err) {
+        alert('Activation error: ' + err.message);
+      }
+    }
+
+    function openCompareModal(defaultRevB = null) {
+      const h = appData.history;
+      if (!h || !h.snapshots || h.snapshots.length === 0) {
+        alert('No revision snapshots available to compare.');
+        return;
+      }
+
+      const snapshots = h.snapshots;
+      const selA = document.getElementById('selCompareRevA');
+      const selB = document.getElementById('selCompareRevB');
+
+      selA.innerHTML = '';
+      selB.innerHTML = '';
+
+      snapshots.forEach(s => {
+        const optA = document.createElement('option');
+        optA.value = s.revision_id;
+        optA.text = `${s.revision_tag} - ${s.plan_name} (${s.gross_floor_area_m2} m², GHS ${Math.round(s.grand_total_budget_ghs).toLocaleString()})`;
+        if (s.is_active_baseline) optA.selected = true;
+        selA.appendChild(optA);
+
+        const optB = document.createElement('option');
+        optB.value = s.revision_id;
+        optB.text = `${s.revision_tag} - ${s.plan_name} (${s.gross_floor_area_m2} m², GHS ${Math.round(s.grand_total_budget_ghs).toLocaleString()})`;
+        selB.appendChild(optB);
+      });
+
+      if (defaultRevB) {
+        selB.value = defaultRevB;
+      } else if (snapshots.length > 1) {
+        const other = snapshots.find(s => !s.is_active_baseline) || snapshots[1];
+        selB.value = other.revision_id;
+      }
+
+      document.getElementById('modalRevisionCompare').classList.remove('hidden');
+      runRevisionComparison();
+    }
+
+    function closeCompareModal() {
+      document.getElementById('modalRevisionCompare').classList.add('hidden');
+    }
+
+    async function runRevisionComparison() {
+      const revA = document.getElementById('selCompareRevA').value;
+      const revB = document.getElementById('selCompareRevB').value;
+      if (!revA || !revB) return;
+
+      try {
+        const data = await fetch(`/api/project/history/compare?rev_a=${encodeURIComponent(revA)}&rev_b=${encodeURIComponent(revB)}`).then(r => r.json());
+        const c = data.comparison;
+
+        // GFA Delta
+        const gfaSign = c.gfa_diff_m2 > 0 ? '+' : '';
+        document.getElementById('deltaGfaVal').innerText = `${gfaSign}${c.gfa_diff_m2.toFixed(1)} m²`;
+        document.getElementById('deltaGfaPct').innerText = `${gfaSign}${c.gfa_pct_change.toFixed(1)}% variance`;
+        document.getElementById('cardDeltaGfa').className = c.gfa_diff_m2 === 0 ? 'p-3 rounded-lg border bg-slate-50' : (c.gfa_diff_m2 > 0 ? 'p-3 rounded-lg border bg-amber-50 border-amber-200' : 'p-3 rounded-lg border bg-emerald-50 border-emerald-200');
+
+        // Budget Delta
+        const bSign = c.budget_diff_ghs > 0 ? '+' : '';
+        document.getElementById('deltaBudgetGhsVal').innerText = `${bSign}GHS ${Number(c.budget_diff_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+        document.getElementById('deltaBudgetPct').innerText = `${bSign}${c.budget_pct_change.toFixed(1)}% (${bSign}$${Number(c.budget_diff_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD)`;
+        document.getElementById('cardDeltaBudget').className = c.budget_diff_ghs === 0 ? 'p-3 rounded-lg border bg-slate-50' : (c.budget_diff_ghs > 0 ? 'p-3 rounded-lg border bg-rose-50 border-rose-200' : 'p-3 rounded-lg border bg-emerald-50 border-emerald-200');
+
+        // Unit Rate Delta
+        const uSign = c.cost_per_m2_diff_ghs > 0 ? '+' : '';
+        document.getElementById('deltaCostM2Val').innerText = `${uSign}GHS ${Number(c.cost_per_m2_diff_ghs).toFixed(2)} / m²`;
+        document.getElementById('deltaCostM2Usd').innerText = `${uSign}$${Number(c.cost_per_m2_diff_usd).toFixed(2)} / m²`;
+
+        // Phase Table
+        const tbody = document.getElementById('tblCompareVarianceBody');
+        tbody.innerHTML = '';
+
+        c.phase_variances.forEach(pv => {
+          const tr = document.createElement('tr');
+          const isZero = pv.diff_ghs === 0;
+          const isUp = pv.diff_ghs > 0;
+          const diffColor = isZero ? 'text-slate-500' : (isUp ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold');
+          const sign = isUp ? '+' : '';
+
+          tr.className = isZero ? 'hover:bg-slate-50' : (isUp ? 'bg-rose-50/30 hover:bg-rose-50/50' : 'bg-emerald-50/30 hover:bg-emerald-50/50');
+          tr.innerHTML = `
+            <td class="py-2 px-3 font-semibold text-slate-800">${pv.phase}</td>
+            <td class="py-2 px-3 text-right font-mono text-slate-700">GHS ${Number(pv.cost_a_ghs).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+            <td class="py-2 px-3 text-right font-mono text-slate-900 font-bold">GHS ${Number(pv.cost_b_ghs).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+            <td class="py-2 px-3 text-right font-mono ${diffColor}">${sign}GHS ${Number(pv.diff_ghs).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+            <td class="py-2 px-3 text-right font-mono ${diffColor}">${sign}${pv.pct_change.toFixed(1)}%</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+      } catch (err) {
+        console.error('Comparison error:', err);
+      }
+    }
+
+    function openCaptureSnapshotModal() {
+      document.getElementById('snapInpPlanName').value = activeDrawingFile || 'Augustus_Architectural.pdf';
+      const count = (appData.history && appData.history.snapshots) ? appData.history.snapshots.length + 1 : 1;
+      document.getElementById('snapInpTag').value = `REV-${String(count).padStart(2, '0')}`;
+      document.getElementById('snapInpNotes').value = `Takeoff snapshot for ${activeDrawingFile} (GFA: ${appData.parameters.gross_floor_area_m2} m²). Reconciled BOQ and contingency isolation.`;
+      document.getElementById('modalCaptureSnapshot').classList.remove('hidden');
+    }
+
+    function closeCaptureSnapshotModal() {
+      document.getElementById('modalCaptureSnapshot').classList.add('hidden');
+    }
+
+    async function submitManualSnapshot(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnSubmitSnapshot');
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Recording...`;
+      btn.disabled = true;
+
+      const payload = {
+        plan_name: document.getElementById('snapInpPlanName').value,
+        revision_tag: document.getElementById('snapInpTag').value || undefined,
+        notes: document.getElementById('snapInpNotes').value
+      };
+
+      try {
+        const res = await fetch('/api/project/history/snapshot', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+
+        if (res.status === 'SUCCESS') {
+          closeCaptureSnapshotModal();
+          await loadInitialData();
+          switchTab('history');
+          alert(`Successfully recorded revision snapshot: ${res.snapshot.revision_tag} (${res.snapshot.plan_name})!`);
+        } else {
+          alert('Snapshot recording failed: ' + (res.detail || 'Unknown error'));
+        }
+      } catch (err) {
+        alert('Snapshot error: ' + err.message);
+      } finally {
+        btn.innerHTML = `Record Revision`;
+        btn.disabled = false;
+      }
+    }
+
+    // Initialize on window load
+    window.onload = () => {
+      loadInitialData();
+    };
+  </script>
+</body>
+</html>
