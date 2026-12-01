@@ -22,7 +22,7 @@ from .services.monte_carlo_engine import MonteCarloSimulationEngine
 from .services.reporting_engine import ReportingEngine
 from .services.history_engine import HistoryEngine, PlanBOQSnapshot
 from .services.location_engine import LocationEngine
-from .services.database import DatabaseEngine
+from .services.database import DatabaseEngine, parse_mysql_url
 
 app = FastAPI(
     title="ApataIQ — Intelligent Construction QS & Real Estate Investment System",
@@ -50,15 +50,20 @@ reporting_engine = ReportingEngine()
 history_engine = HistoryEngine()
 location_engine = LocationEngine()
 
+def _sync_current_inputs_from_db(project_id: int = 1):
+    """Sync persisted database project parameters into the in-memory singleton."""
+    try:
+        saved_db = db_engine.get_project_inputs(project_id)
+        if saved_db:
+            for k, v in saved_db.items():
+                if hasattr(current_inputs, k) and v is not None:
+                    setattr(current_inputs, k, v)
+    except Exception:
+        pass
+
+
 # Sync persisted database inputs into runtime singleton on startup
-try:
-    saved_db = db_engine.get_project_inputs(1)
-    if saved_db:
-        for k, v in saved_db.items():
-            if hasattr(current_inputs, k) and v is not None:
-                setattr(current_inputs, k, v)
-except Exception as _e:
-    pass
+_sync_current_inputs_from_db(1)
 
 
 # -------------------------------------------------------------
@@ -585,10 +590,130 @@ def activate_history_revision(revision_id: str):
 # -------------------------------------------------------------
 # 11. DATABASE STATUS, RAW TABLES & BACKUP ENDPOINTS
 # -------------------------------------------------------------
+class MySQLConnectionPayload(BaseModel):
+    mysql_url: Optional[str] = None
+    host: Optional[str] = None
+    port: int = 3306
+    user: Optional[str] = None
+    password: Optional[str] = None
+    database: Optional[str] = None
+    create_database: bool = True
+    auto_seed: bool = True
+    migrate_from_sqlite: bool = False
+
+
+class SQLiteConnectionPayload(BaseModel):
+    db_path: Optional[str] = None
+    auto_seed: bool = True
+
+
+def _resolve_mysql_payload(payload: MySQLConnectionPayload) -> Dict[str, Any]:
+    """Resolve MySQL connection settings from request payload with env-var fallbacks."""
+    if payload.mysql_url:
+        return parse_mysql_url(payload.mysql_url.strip())
+    return {
+        "host": payload.host or os.environ.get("MYSQL_HOST", "127.0.0.1"),
+        "port": payload.port or int(os.environ.get("MYSQL_PORT", "3306")),
+        "user": payload.user or os.environ.get("MYSQL_USER", "root"),
+        "password": payload.password if payload.password is not None else os.environ.get("MYSQL_PASSWORD", ""),
+        "database": payload.database or os.environ.get("MYSQL_DATABASE", "apataiq"),
+    }
+
+
 @app.get("/api/database/status")
 def get_database_status():
     """Return database engine status, schema tables, row counts, and disk size."""
     return db_engine.get_database_status()
+
+
+@app.get("/api/database/config")
+def get_database_config():
+    """Return current database backend and non-sensitive connection settings."""
+    return db_engine.get_connection_config()
+
+
+@app.post("/api/database/mysql/test")
+def test_mysql_connection(payload: MySQLConnectionPayload = Body(default=MySQLConnectionPayload())):
+    """Test connectivity to a MySQL server without switching the active backend."""
+    try:
+        cfg = _resolve_mysql_payload(payload)
+        result = DatabaseEngine.test_mysql_connection(cfg)
+        return {"status": "SUCCESS", **result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"MySQL connection failed: {e}")
+
+
+@app.post("/api/database/mysql/connect")
+def connect_mysql_database(payload: MySQLConnectionPayload):
+    """Connect the active backend to MySQL, initialize tables, and optionally migrate SQLite data."""
+    try:
+        cfg = _resolve_mysql_payload(payload)
+        previous_sqlite_path = db_engine.db_path
+        status = db_engine.connect_mysql(
+            cfg,
+            create_database=payload.create_database,
+            auto_seed=(payload.auto_seed and not payload.migrate_from_sqlite),
+        )
+        migrated = None
+        if payload.migrate_from_sqlite:
+            migrated = db_engine.migrate_from_sqlite(source_db_path=previous_sqlite_path, overwrite=True)
+            status = db_engine.get_database_status()
+        _sync_current_inputs_from_db(1)
+        return {
+            "status": "SUCCESS",
+            "message": f"Connected to MySQL database '{cfg['database']}' on {cfg['host']}:{cfg['port']}.",
+            "migrated_rows": migrated,
+            "database": status,
+            "config": db_engine.get_connection_config(),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to connect to MySQL: {e}")
+
+
+@app.post("/api/database/sqlite/connect")
+def connect_sqlite_database(payload: SQLiteConnectionPayload = Body(default=SQLiteConnectionPayload())):
+    """Switch the active backend back to local SQLite."""
+    try:
+        status = db_engine.connect_sqlite(db_path=payload.db_path, auto_seed=payload.auto_seed)
+        _sync_current_inputs_from_db(1)
+        return {
+            "status": "SUCCESS",
+            "message": "Connected to SQLite database.",
+            "database": status,
+            "config": db_engine.get_connection_config(),
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to connect to SQLite: {e}")
+
+
+@app.post("/api/database/migrate")
+def migrate_sqlite_to_active_database(
+    source_db_path: Optional[str] = Body(None, embed=True),
+    overwrite: bool = Body(True, embed=True),
+):
+    """Migrate all records from a SQLite file into the currently active database (e.g. MySQL)."""
+    if db_engine.backend != "mysql":
+        raise HTTPException(
+            status_code=400,
+            detail="Active backend is SQLite. Connect to MySQL first via POST /api/database/mysql/connect.",
+        )
+    try:
+        counts = db_engine.migrate_from_sqlite(source_db_path=source_db_path, overwrite=overwrite)
+        _sync_current_inputs_from_db(1)
+        return {
+            "status": "SUCCESS",
+            "message": "SQLite data migrated to MySQL successfully.",
+            "migrated_rows": counts,
+            "database": db_engine.get_database_status(),
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Migration failed: {e}")
 
 
 @app.get("/api/database/table/{table_name}")
@@ -605,9 +730,10 @@ def get_database_table_rows(
     if table_name not in allowed_tables:
         raise HTTPException(status_code=400, detail=f"Table '{table_name}' not accessible. Allowed: {list(allowed_tables)}")
 
+    ph = db_engine.placeholder
     with db_engine.get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute(f"SELECT * FROM {table_name} LIMIT ? OFFSET ?;", (limit, offset))
+        cursor.execute(f"SELECT * FROM {table_name} LIMIT {ph} OFFSET {ph};", (limit, offset))
         rows = [dict(r) for r in cursor.fetchall()]
         cursor.execute(f"SELECT COUNT(*) as total FROM {table_name};")
         total = cursor.fetchone()["total"]
@@ -623,7 +749,7 @@ def reseed_database():
 
 @app.post("/api/database/backup")
 def backup_database():
-    """Create a hot backup of the SQLite database."""
+    """Create a hot backup of the SQLite database or JSON snapshot for MySQL."""
     dest = db_engine.backup_database()
     return {"status": "SUCCESS", "message": f"Backup created successfully at {os.path.basename(dest)}", "backup_path": dest}
 

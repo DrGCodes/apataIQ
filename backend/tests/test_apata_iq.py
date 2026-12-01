@@ -32,7 +32,7 @@ from app.services.monte_carlo_engine import MonteCarloSimulationEngine
 from app.services.reporting_engine import ReportingEngine
 from app.services.history_engine import HistoryEngine
 from app.services.location_engine import LocationEngine
-from app.services.database import DatabaseEngine
+from app.services.database import DatabaseEngine, parse_mysql_url
 
 
 # -------------------------------------------------------------
@@ -439,5 +439,227 @@ def test_database_engine_persistence_and_backup():
                     os.remove(test_db_path + ext)
         except OSError:
             pass
+
+
+def test_mysql_config_parsing_and_env_detection(monkeypatch):
+    """Verify MySQL URL parsing, environment variable detection, and password masking."""
+    parsed = parse_mysql_url("mysql+pymysql://apata_user:s3cr%40t@db.example.com:3307/apataiq_prod")
+    assert parsed == {
+        "host": "db.example.com",
+        "port": 3307,
+        "user": "apata_user",
+        "password": "s3cr@t",
+        "database": "apataiq_prod",
+    }
+
+    monkeypatch.setenv("MYSQL_HOST", "127.0.0.1")
+    monkeypatch.setenv("MYSQL_PORT", "3308")
+    monkeypatch.setenv("MYSQL_USER", "qs_admin")
+    monkeypatch.setenv("MYSQL_PASSWORD", "supersecret")
+    monkeypatch.setenv("MYSQL_DATABASE", "apataiq_mysql")
+    monkeypatch.delenv("DB_BACKEND", raising=False)
+
+    db = DatabaseEngine(auto_init=False)
+    cfg = db.get_connection_config()
+    assert cfg["backend"] == "mysql"
+    assert cfg["host"] == "127.0.0.1"
+    assert cfg["port"] == 3308
+    assert cfg["user"] == "qs_admin"
+    assert cfg["database"] == "apataiq_mysql"
+    assert cfg["password_configured"] is True
+    assert "supersecret" not in str(cfg)
+    assert db.placeholder == "%s"
+
+    # Explicit DB_BACKEND=sqlite overrides MYSQL_HOST
+    monkeypatch.setenv("DB_BACKEND", "sqlite")
+    db_sqlite = DatabaseEngine(auto_init=False)
+    assert db_sqlite.backend == "sqlite"
+    assert db_sqlite.placeholder == "?"
+
+
+def test_mysql_api_endpoints_and_migration(monkeypatch):
+    """Verify MySQL test/connect/migrate/backup API endpoints and MySQL SQL dialect generation."""
+    import json
+    import re
+    import sqlite3
+    import tempfile
+    from fastapi.testclient import TestClient
+    import app.main as main_mod
+    import app.services.database as db_mod
+
+    backing_db_path = os.path.join(tempfile.gettempdir(), "test_apataiq_mysql_sim.db")
+    sqlite_temp_path = os.path.join(tempfile.gettempdir(), "test_apataiq_src_for_mysql.db")
+    backup_dir = os.path.join(tempfile.gettempdir(), "apataiq_mysql_test_backups")
+    for p in [backing_db_path, sqlite_temp_path]:
+        if os.path.exists(p):
+            os.remove(p)
+
+    recorded_sql = []
+
+    class FakeMySQLCursor:
+        def __init__(self, sqlite_conn):
+            self._conn = sqlite_conn
+            self._rows = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def execute(self, sql, params=()):
+            recorded_sql.append(sql)
+            # Ensure no SQLite `?` placeholders leak into MySQL queries
+            assert "?" not in sql, f"Unconverted '?' placeholder in MySQL SQL: {sql}"
+
+            upper = sql.strip().upper()
+            if upper.startswith("SELECT VERSION()"):
+                self._rows = [{"version": "8.0.36-MySQL"}]
+                return
+            if upper.startswith("SHOW DATABASES LIKE"):
+                self._rows = [{"Database": params[0]}]
+                return
+            if upper.startswith("CREATE DATABASE"):
+                self._rows = []
+                return
+            if "INFORMATION_SCHEMA.TABLES" in upper:
+                self._rows = [{"bytes": 65536}]
+                return
+
+            # Translate MySQL DDL/upsert syntax to SQLite for in-memory verification
+            adapted = sql.replace("%s", "?")
+            adapted = re.sub(r"\bINT AUTO_INCREMENT PRIMARY KEY\b", "INTEGER PRIMARY KEY AUTOINCREMENT", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bINT PRIMARY KEY\b", "INTEGER PRIMARY KEY", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bENGINE=InnoDB[^;]*", "", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bVARCHAR\(\d+\)", "TEXT", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bLONGTEXT\b", "TEXT", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bDOUBLE\b", "REAL", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bINT\b", "INTEGER", adapted, flags=re.IGNORECASE)
+            if "ON DUPLICATE KEY UPDATE" in upper:
+                adapted = re.sub(r"ON DUPLICATE KEY UPDATE[\s\S]*", ";", adapted, flags=re.IGNORECASE)
+                adapted = adapted.replace("INSERT INTO plan_revisions", "INSERT OR REPLACE INTO plan_revisions")
+
+            cur = self._conn.cursor()
+            cur.execute(adapted, params or ())
+            if cur.description:
+                self._rows = [dict(r) for r in cur.fetchall()]
+            else:
+                self._rows = []
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+        def fetchall(self):
+            return list(self._rows)
+
+    class FakeMySQLConnection:
+        def __init__(self):
+            self._conn = sqlite3.connect(backing_db_path, check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+
+        def cursor(self):
+            return FakeMySQLCursor(self._conn)
+
+        def commit(self):
+            self._conn.commit()
+
+        def rollback(self):
+            self._conn.rollback()
+
+        def close(self):
+            self._conn.close()
+
+    class FakePyMySQL:
+        class cursors:
+            DictCursor = object
+
+        @staticmethod
+        def connect(**kwargs):
+            return FakeMySQLConnection()
+
+    monkeypatch.setattr(db_mod, "pymysql", FakePyMySQL)
+    monkeypatch.setattr(db_mod, "HAS_PYMYSQL", True)
+
+    original_backend = main_mod.db_engine.backend
+    original_db_path = main_mod.db_engine.db_path
+    client = TestClient(main_mod.app)
+
+    try:
+        # 1. Seed a temporary SQLite database and connect API to it first
+        resp_sqlite = client.post("/api/database/sqlite/connect", json={"db_path": sqlite_temp_path, "auto_seed": True})
+        assert resp_sqlite.status_code == 200
+        assert resp_sqlite.json()["database"]["backend"] == "sqlite"
+
+        # 2. Check /api/database/config
+        cfg_resp = client.get("/api/database/config")
+        assert cfg_resp.status_code == 200
+        assert cfg_resp.json()["backend"] == "sqlite"
+
+        # 3. Test MySQL connectivity endpoint
+        test_resp = client.post("/api/database/mysql/test", json={
+            "host": "127.0.0.1",
+            "port": 3306,
+            "user": "root",
+            "password": "pw",
+            "database": "apataiq_test",
+        })
+        assert test_resp.status_code == 200
+        assert test_resp.json()["connected"] is True
+        assert test_resp.json()["server_version"] == "8.0.36-MySQL"
+
+        # 4. Connect and migrate from SQLite to MySQL via API
+        conn_resp = client.post("/api/database/mysql/connect", json={
+            "host": "127.0.0.1",
+            "port": 3306,
+            "user": "root",
+            "password": "pw",
+            "database": "apataiq_test",
+            "create_database": True,
+            "migrate_from_sqlite": True,
+        })
+        assert conn_resp.status_code == 200
+        body = conn_resp.json()
+        assert body["database"]["backend"] == "mysql"
+        assert body["database"]["engine"] == "MySQL (PyMySQL)"
+        assert body["migrated_rows"]["projects"] == 1
+        assert body["migrated_rows"]["boq_items"] >= 30
+        assert body["config"]["password_configured"] is True
+
+        # Verify MySQL DDL & queries were used
+        assert any("AUTO_INCREMENT PRIMARY KEY" in s for s in recorded_sql)
+        assert any("CREATE DATABASE IF NOT EXISTS `apataiq_test`" in s for s in recorded_sql)
+
+        # 5. Query table rows through /api/database/table/{table_name} while on MySQL
+        tbl_resp = client.get("/api/database/table/projects?limit=10&offset=0")
+        assert tbl_resp.status_code == 200
+        assert tbl_resp.json()["total_records"] == 1
+        assert tbl_resp.json()["records"][0]["client_name"] == "Augustus Frimpong"
+
+        # 6. Verify MySQL JSON snapshot backup
+        backup_path = main_mod.db_engine.backup_database(backup_dir=backup_dir)
+        assert backup_path.endswith(".json") and os.path.exists(backup_path)
+        with open(backup_path, "r", encoding="utf-8") as f:
+            snap = json.load(f)
+        assert len(snap["projects"]) == 1
+        assert len(snap["boq_items"]) >= 30
+
+        # 7. Verify explicit /api/database/migrate endpoint
+        mig_resp = client.post("/api/database/migrate", json={"source_db_path": sqlite_temp_path, "overwrite": True})
+        assert mig_resp.status_code == 200
+        assert mig_resp.json()["migrated_rows"]["market_prices"] >= 20
+
+    finally:
+        # Restore original backend so workspace state stays clean
+        if original_backend == "sqlite":
+            main_mod.db_engine.connect_sqlite(db_path=original_db_path, auto_seed=True)
+            main_mod._sync_current_inputs_from_db(1)
+        for p in [backing_db_path, sqlite_temp_path]:
+            for ext in ["", "-wal", "-shm"]:
+                if os.path.exists(p + ext):
+                    try:
+                        os.remove(p + ext)
+                    except OSError:
+                        pass
+
 
 
