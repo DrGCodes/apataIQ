@@ -77,24 +77,32 @@
         <div>
           <div class="flex items-center space-x-2">
             <h1 class="text-xl font-bold tracking-tight">ApataIQ</h1>
-            <span class="text-xs bg-blue-800 text-blue-200 px-2 py-0.5 rounded font-mono">v1.0 • GHANA</span>
+            <span class="text-xs bg-blue-800 text-blue-200 px-2 py-0.5 rounded font-mono">DB-BACKED • GHANA</span>
           </div>
-          <p class="text-xs text-blue-200">Augustus Frimpong Residential Development • <span id="headerLocationText" class="font-semibold text-white">Greater Accra (AMA)</span></p>
+          <p class="text-xs text-blue-200"><span id="headerProjectName">Loading project...</span> • <span id="headerLocationText" class="font-semibold text-white">—</span></p>
         </div>
       </div>
 
-      <!-- Live Currency & Parameters Bar -->
-      <div class="flex items-center space-x-3 text-sm">
-        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2" title="Active Project Location & Cost Factor across Ghana's 16 Regions & 261 MMDAs">
+      <!-- Live Project Selector, Currency & Actions Bar -->
+      <div class="flex flex-wrap items-center gap-2.5 text-sm">
+        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-2.5 py-1 flex items-center space-x-2">
+          <span class="text-xs text-blue-300 font-medium">PROJECT:</span>
+          <select id="selActiveProject" onchange="onActiveProjectChanged(this.value)" class="bg-blue-900 text-white text-xs font-semibold rounded px-2 py-1 border border-blue-700 focus:outline-none">
+            <option value="">Loading...</option>
+          </select>
+          <button onclick="openCreateProjectModal()" class="text-xs bg-blue-600 hover:bg-blue-500 text-white font-bold px-2 py-1 rounded transition" title="Create a new isolated project">+ New</button>
+        </div>
+
+        <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2" title="Active Project Location & Cost Factor across Ghana's 16 Regions & Representative MMDAs">
           <i class="fa-solid fa-location-dot text-rose-400 text-xs"></i>
           <span class="text-xs text-blue-300 font-medium">LOCATION:</span>
-          <span class="font-bold text-emerald-300" id="headerLocationBadge">Greater Accra • AMA</span>
-          <span class="text-[10px] bg-blue-800 text-blue-200 px-1.5 py-0.5 rounded font-mono font-bold" id="headerLocationFactorBadge">1.000x</span>
+          <span class="font-bold text-emerald-300" id="headerLocationBadge">—</span>
+          <span class="text-[10px] bg-blue-800 text-blue-200 px-1.5 py-0.5 rounded font-mono font-bold" id="headerLocationFactorBadge">—</span>
         </div>
 
         <div class="bg-blue-950/60 border border-blue-700/50 rounded-lg px-3 py-1.5 flex items-center space-x-2">
           <span class="text-xs text-blue-300 font-medium">FX RATE:</span>
-          <span class="font-bold text-amber-400">1 USD = <span id="headerFxDisplay">16.00</span> GHS</span>
+          <span class="font-bold text-amber-400">1 USD = <span id="headerFxDisplay">—</span> GHS</span>
           <button onclick="switchTab('settings')" class="text-xs text-blue-300 hover:text-white underline ml-1">Edit</button>
         </div>
 
@@ -154,13 +162,39 @@
   <!-- MAIN CONTENT CONTAINER -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
 
+    <!-- GLOBAL LOADING / EMPTY / ERROR STATE BANNERS -->
+    <div id="globalLoadingBanner" class="mb-6 bg-blue-50 border border-blue-200 p-4 rounded-xl shadow-sm flex items-center space-x-3 text-sm text-blue-800">
+      <i class="fa-solid fa-spinner fa-spin text-blue-600"></i>
+      <span>Loading persisted project data from database...</span>
+    </div>
+
+    <div id="globalErrorBanner" class="hidden mb-6 bg-rose-50 border-l-4 border-rose-500 p-4 rounded-r-lg shadow-sm flex justify-between items-center gap-4">
+      <div class="flex items-start space-x-3 text-sm text-rose-800">
+        <i class="fa-solid fa-circle-xmark text-rose-600 text-lg mt-0.5"></i>
+        <div>
+          <p class="font-bold">Database / API Request Error</p>
+          <p id="globalErrorText" class="mt-0.5">Failed to load project data.</p>
+        </div>
+      </div>
+      <button onclick="loadInitialData()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg">Retry</button>
+    </div>
+
+    <div id="globalEmptyProjectBanner" class="hidden mb-6 bg-white border border-slate-200 p-8 rounded-xl shadow-sm text-center space-y-3">
+      <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-600 mx-auto flex items-center justify-center text-xl">
+        <i class="fa-solid fa-folder-plus"></i>
+      </div>
+      <h2 class="text-lg font-bold text-slate-900">No Projects Found in Database</h2>
+      <p class="text-xs text-slate-600 max-w-md mx-auto">Create a project to start quantity surveying, scheduling, procurement, and feasibility modeling, or run the development seed CLI if you want sample benchmark records.</p>
+      <button onclick="openCreateProjectModal()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow">+ Create First Project</button>
+    </div>
+
     <!-- ALERT BANNER -->
     <div id="unverifiedWarningBanner" class="hidden mb-6 bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
       <div class="flex items-start">
         <i class="fa-solid fa-triangle-exclamation text-amber-500 text-lg mt-0.5 mr-3"></i>
         <div class="text-sm text-amber-800">
-          <p class="font-bold">Notice on Unverified Project Assumptions:</p>
-          <p id="unverifiedBannerText" class="mt-0.5">Land cost and exact borrowing allocations are preliminary. The system does not assume missing inputs are zero. Please review in Project Parameters.</p>
+          <p class="font-bold">Notice on Unverified / Missing Project Assumptions:</p>
+          <p id="unverifiedBannerText" class="mt-0.5"></p>
         </div>
       </div>
     </div>
@@ -171,23 +205,23 @@
     <section id="tab-dashboard" class="space-y-6">
       
       <!-- Investment Recommendation Hero Card -->
-      <div id="recHeroCard" class="bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-emerald-500 bg-emerald-50/30">
+      <div id="recHeroCard" class="bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-slate-200">
         <div class="flex items-center space-x-4">
-          <div id="recBadgeIcon" class="w-14 h-14 rounded-full flex items-center justify-center text-white bg-emerald-600 text-2xl shadow">
-            <i class="fa-solid fa-circle-check"></i>
+          <div id="recBadgeIcon" class="w-14 h-14 rounded-full flex items-center justify-center text-white bg-slate-400 text-2xl shadow">
+            <i class="fa-solid fa-hourglass-half"></i>
           </div>
           <div>
             <div class="flex items-center space-x-2">
-              <span id="recDecisionBadge" class="px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-emerald-600 text-white">PROCEED</span>
-              <span id="recStatusDesc" class="text-sm font-semibold text-emerald-800">Strong High-Return Residential Project</span>
+              <span id="recDecisionBadge" class="px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-slate-500 text-white">PENDING</span>
+              <span id="recStatusDesc" class="text-sm font-semibold text-slate-700">Awaiting database calculation</span>
             </div>
-            <p id="recKeyAdvice" class="text-xs text-slate-600 mt-1 max-w-2xl">Target selling price minimum of $230,000 USD. Utilize Structure B (Progressive Drawdowns) at 25% p.a. to minimize idle interest burden.</p>
+            <p id="recKeyAdvice" class="text-xs text-slate-600 mt-1 max-w-2xl">—</p>
           </div>
         </div>
         <div class="text-right border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6 min-w-[200px]">
           <span class="text-xs text-slate-500 uppercase font-semibold">Break-Even Selling Price</span>
-          <div id="dashBreakEven" class="text-xl font-bold text-slate-900">$134,245 USD</div>
-          <span class="text-xs text-emerald-600 font-medium">Safety Margin: +41.6%</span>
+          <div id="dashBreakEven" class="text-xl font-bold text-slate-900">—</div>
+          <span id="dashSafetyMargin" class="text-xs text-slate-500 font-medium">—</span>
         </div>
       </div>
 
@@ -195,21 +229,21 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         <!-- Total Construction Budget -->
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Total Construction Budget: Direct construction costs across Preliminaries to Finishes plus strictly isolated 10% contingency and inflation buffer. Reconciled GHS 0.00 with BOQ.">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Total Construction Budget: Direct construction costs plus isolated contingency buffer.">
           <div class="flex justify-between items-start">
             <div class="flex items-center space-x-1">
               <span class="text-xs font-semibold text-slate-500 uppercase">Construction Budget</span>
-              <i class="fa-solid fa-circle-info text-slate-400 hover:text-blue-500 cursor-pointer text-[11px]" title="Direct construction costs across Preliminaries to Finishes plus strictly isolated 10% contingency."></i>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-blue-500 cursor-pointer text-[11px]" title="Direct construction costs plus isolated contingency buffer."></i>
             </div>
             <span class="p-1.5 rounded bg-blue-50 text-blue-600 text-xs"><i class="fa-solid fa-hard-hat"></i></span>
           </div>
           <div class="mt-2">
-            <div id="dashBudgetGHS" class="text-xl font-bold text-slate-900">GHS 1,682,864</div>
-            <div id="dashBudgetUSD" class="text-xs font-medium text-slate-500 mt-0.5">$105,179 USD</div>
+            <div id="dashBudgetGHS" class="text-xl font-bold text-slate-900">—</div>
+            <div id="dashBudgetUSD" class="text-xs font-medium text-slate-500 mt-0.5">—</div>
           </div>
           <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
-            <span title="Mandatory 10% contingency provision isolated from committed spend">Incl. 10% Contingency:</span>
-            <span id="dashContingencyVal" class="font-semibold text-slate-700">GHS 152,988</span>
+            <span id="dashContingencyLabel" title="Contingency provision isolated from committed spend">Contingency:</span>
+            <span id="dashContingencyVal" class="font-semibold text-slate-700">—</span>
           </div>
         </div>
 
@@ -218,41 +252,41 @@
           <div class="flex justify-between items-start">
             <div class="flex items-center space-x-1">
               <span class="text-xs font-semibold text-slate-500 uppercase">Total Dev. Cost (TDC)</span>
-              <i class="fa-solid fa-circle-info text-slate-400 hover:text-indigo-500 cursor-pointer text-[11px]" title="All-in project capitalization: Construction + Land + Permits + Professional Fees + Debt Financing Interest + Brokerage + Legal."></i>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-indigo-500 cursor-pointer text-[11px]" title="All-in project capitalization."></i>
             </div>
             <span class="p-1.5 rounded bg-indigo-50 text-indigo-600 text-xs"><i class="fa-solid fa-coins"></i></span>
           </div>
           <div class="mt-2">
-            <div id="dashTdcGHS" class="text-xl font-bold text-slate-900">GHS 2,255,159</div>
-            <div id="dashTdcUSD" class="text-xs font-medium text-slate-500 mt-0.5">$140,947 USD</div>
+            <div id="dashTdcGHS" class="text-xl font-bold text-slate-900">—</div>
+            <div id="dashTdcUSD" class="text-xs font-medium text-slate-500 mt-0.5">—</div>
           </div>
           <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
-            <span title="Total borrowing interest accrued during 6-month construction and 3-month sales holding period">Financing & Soft Costs:</span>
-            <span id="dashFinancingVal" class="font-semibold text-slate-700">GHS 246,120</span>
+            <span title="Total borrowing interest and origination fees">Financing Cost:</span>
+            <span id="dashFinancingVal" class="font-semibold text-slate-700">—</span>
           </div>
         </div>
 
         <!-- Net Profit & ROI -->
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Forecast Net Profit & Return: Net developer earnings after full debt repayment, sales commission (5%), conveyance legal fees (2%), and 15% corporate profit tax.">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Forecast Net Profit & Return after debt interest, sales friction, and profit tax.">
           <div class="flex justify-between items-start">
             <div class="flex items-center space-x-1">
               <span class="text-xs font-semibold text-slate-500 uppercase">Forecast Net Profit</span>
-              <i class="fa-solid fa-circle-info text-slate-400 hover:text-emerald-500 cursor-pointer text-[11px]" title="Developer profit after debt interest, 5% sales commission, 2% legal, and 15% profit tax."></i>
+              <i class="fa-solid fa-circle-info text-slate-400 hover:text-emerald-500 cursor-pointer text-[11px]" title="Developer profit after debt interest, sales commission, legal, and profit tax."></i>
             </div>
             <span class="p-1.5 rounded bg-emerald-50 text-emerald-600 text-xs"><i class="fa-solid fa-arrow-trend-up"></i></span>
           </div>
           <div class="mt-2">
-            <div id="dashProfitGHS" class="text-xl font-bold text-emerald-700">GHS 1,211,114</div>
-            <div id="dashProfitUSD" class="text-xs font-medium text-emerald-600 mt-0.5">$75,695 USD</div>
+            <div id="dashProfitGHS" class="text-xl font-bold text-emerald-700">—</div>
+            <div id="dashProfitUSD" class="text-xs font-medium text-emerald-600 mt-0.5">—</div>
           </div>
           <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
-            <span title="Return on Investment = Net Profit / Total Development Cost">Net ROI: <b id="dashRoiVal" class="text-emerald-700">53.7%</b></span>
-            <span title="Return on Equity = Net Profit / Committed Owner Capital">Net ROE: <b id="dashRoeVal" class="text-emerald-700">242.2%</b></span>
+            <span title="Return on Investment = Net Profit / Total Development Cost">Net ROI: <b id="dashRoiVal" class="text-emerald-700">—</b></span>
+            <span title="Return on Equity = Net Profit / Committed Owner Capital">Net ROE: <b id="dashRoeVal" class="text-emerald-700">—</b></span>
           </div>
         </div>
 
         <!-- Construction Progress & EVM -->
-        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Earned Value Management (EVM): Tracking actual progress against baseline schedule. CPI > 1.0 indicates cost efficiency; SPI >= 1.0 indicates milestone adherence.">
+        <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm hover:shadow transition" title="Earned Value Management (EVM) from persisted schedule tasks.">
           <div class="flex justify-between items-start">
             <div class="flex items-center space-x-1">
               <span class="text-xs font-semibold text-slate-500 uppercase">Schedule & Progress</span>
@@ -261,12 +295,12 @@
             <span class="p-1.5 rounded bg-amber-50 text-amber-600 text-xs"><i class="fa-solid fa-clock"></i></span>
           </div>
           <div class="mt-2">
-            <div id="dashProgressPct" class="text-xl font-bold text-slate-900">31.5% Done</div>
-            <div id="dashDaysRemaining" class="text-xs font-medium text-slate-500 mt-0.5">182 Total Days • On Track</div>
+            <div id="dashProgressPct" class="text-xl font-bold text-slate-900">—</div>
+            <div id="dashDaysRemaining" class="text-xs font-medium text-slate-500 mt-0.5">—</div>
           </div>
           <div class="mt-3 text-xs text-slate-500 flex justify-between border-t pt-2">
-            <span title="Cost Performance Index: CPI 1.03 means 3% under budget">CPI: <b id="dashCpiVal" class="text-emerald-600">1.03</b></span>
-            <span title="Schedule Performance Index: SPI 1.00 means exactly on time">SPI: <b id="dashSpiVal" class="text-blue-600">1.00</b></span>
+            <span title="Cost Performance Index">CPI: <b id="dashCpiVal" class="text-emerald-600">—</b></span>
+            <span title="Schedule Performance Index">SPI: <b id="dashSpiVal" class="text-blue-600">—</b></span>
           </div>
         </div>
       </div>
@@ -292,31 +326,31 @@
             <div class="space-y-3 text-xs">
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Gross Floor Area (GFA):</span>
-                <span id="dashGfa" class="font-semibold text-slate-800">246.0 m² (2,648 sqft)</span>
+                <span id="dashGfa" class="font-semibold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Construction Cost / m²:</span>
-                <span id="dashCostM2" class="font-semibold text-slate-800">GHS 6,841 / m² ($428/m²)</span>
+                <span id="dashCostM2" class="font-semibold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Construction Cost / sqft:</span>
-                <span id="dashCostSqft" class="font-semibold text-slate-800">GHS 636 / sqft ($40/sqft)</span>
+                <span id="dashCostSqft" class="font-semibold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Committed Actual Spend:</span>
-                <span id="dashCommittedSpend" class="font-semibold text-blue-700">GHS 568,220 (33.8%)</span>
+                <span id="dashCommittedSpend" class="font-semibold text-blue-700">—</span>
               </div>
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Remaining Uncommitted Budget:</span>
-                <span id="dashUncommittedBudget" class="font-semibold text-slate-800">GHS 1,114,644</span>
+                <span id="dashUncommittedBudget" class="font-semibold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1.5 border-b border-slate-100">
                 <span class="text-slate-500">Project IRR (Annualized):</span>
-                <span id="dashIrrVal" class="font-bold text-emerald-700">174.4%</span>
+                <span id="dashIrrVal" class="font-bold text-emerald-700">—</span>
               </div>
               <div class="flex justify-between py-1.5">
                 <span class="text-slate-500">Equity IRR (Annualized):</span>
-                <span id="dashEqIrrVal" class="font-bold text-emerald-700">459.6%</span>
+                <span id="dashEqIrrVal" class="font-bold text-emerald-700">—</span>
               </div>
             </div>
           </div>
@@ -359,7 +393,7 @@
             </button>
             <button onclick="switchTab('history')" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold rounded-lg text-xs shadow-sm flex items-center gap-1.5 transition">
               <i class="fa-solid fa-clock-rotate-left"></i>
-              <span>Revisions (<span id="takeoffActiveRevBadge">REV-01</span>)</span>
+              <span>Revisions (<span id="takeoffActiveRevBadge">—</span>)</span>
             </button>
           </div>
         </div>
@@ -413,9 +447,9 @@
         <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap justify-between items-center text-xs gap-3">
           <div class="flex items-center space-x-3">
             <span class="font-bold text-slate-700"><i class="fa-solid fa-ruler-combined mr-1 text-blue-600"></i> Takeoff Extraction Summary:</span>
-            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">GFA: <b id="takeoffGfaDisplay">245.8</b> m²</span>
-            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Net Usable: <b id="takeoffNetDisplay">212.5</b> m²</span>
-            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Ext Wall: <b id="takeoffExtWallDisplay">52.0</b> m</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">GFA: <b id="takeoffGfaDisplay">—</b> m²</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Net Usable: <b id="takeoffNetDisplay">—</b> m²</span>
+            <span class="bg-white border px-2 py-0.5 rounded text-slate-800 font-mono">Ext Wall: <b id="takeoffExtWallDisplay">—</b> m</span>
           </div>
           <div class="flex items-center space-x-3">
             <span class="font-semibold text-slate-600">Verification RAG:</span>
@@ -426,9 +460,14 @@
         </div>
 
         <!-- Interactive Visual Overlay Canvas Container -->
-        <div class="drawing-container bg-slate-900 rounded-lg shadow-inner flex justify-center">
+        <div id="drawingEmptyState" class="hidden bg-slate-50 border-2 border-dashed border-slate-300 rounded-lg p-8 text-center text-xs text-slate-500">
+          <i class="fa-regular fa-file-pdf text-2xl text-slate-400 mb-2"></i>
+          <div class="font-semibold text-slate-700">No architectural or structural drawings registered for this project.</div>
+          <div class="mt-1">Upload a PDF or CAD image plan above to run takeoff extraction and dimensioning.</div>
+        </div>
+        <div id="drawingCanvasContainer" class="drawing-container bg-slate-900 rounded-lg shadow-inner flex justify-center">
           <div id="drawingWrapper" class="relative inline-block">
-            <img id="drawingImage" src="/api/project/drawings/render-file?filename=Augustus_Architectural.pdf&page=3" alt="Architectural Plan" class="max-w-none block" style="width: 1000px; height: auto;">
+            <img id="drawingImage" src="" alt="Architectural Plan" class="max-w-none block hidden" style="width: 1000px; height: auto;">
             <!-- SVG Interactive Polygons -->
             <svg id="drawingSvgOverlay" class="drawing-overlay" viewBox="0 0 1000 707" preserveAspectRatio="none">
               <!-- Dynamically populated room polygons -->
@@ -489,13 +528,20 @@
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 flex justify-between items-center text-xs">
           <div class="flex items-center space-x-3">
             <span class="font-bold text-blue-900"><i class="fa-solid fa-scale-balanced mr-1.5 text-blue-600"></i> Reconciliation Check:</span>
-            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">100% RECONCILED (Variance: GHS 0.00)</span>
-            <span class="text-slate-600">Contingency isolated from committed spend</span>
+            <span id="boqReconcileBadge" class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">PENDING</span>
+            <span id="boqReconcileNote" class="text-slate-600">Awaiting database BOQ lines</span>
           </div>
           <div class="text-right">
             <span class="text-slate-500">Total Essential Budget: </span>
-            <span id="boqReconciledGrandTotal" class="font-bold text-slate-900">GHS 1,682,864 ($105,179 USD)</span>
+            <span id="boqReconciledGrandTotal" class="font-bold text-slate-900">—</span>
           </div>
+        </div>
+        <div id="boqEmptyState" class="hidden bg-slate-50 border-2 border-dashed border-slate-300 rounded-lg p-6 mb-4 text-center text-xs text-slate-600">
+          <div class="font-semibold text-slate-800 mb-1">No BOQ items saved for this project yet.</div>
+          <div class="text-slate-500 mb-3">Generate an initial Bill of Quantities from your saved project inputs and market rates, or sync from a drawing takeoff.</div>
+          <button onclick="generateProjectBoq()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-xs shadow-sm transition">
+            <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i> Generate Initial BOQ from Project Inputs
+          </button>
         </div>
 
         <!-- 20-Column Table Container -->
@@ -539,12 +585,12 @@
       <div class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
         <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
           <div>
-            <h2 class="text-lg font-bold text-slate-900">6-Month Construction Programme & Critical Path</h2>
-            <p class="text-xs text-slate-500">Nov 30, 2026 to May 30, 2027 • Includes Greater Accra Weather & Curing Constraints</p>
+            <h2 id="schedHeaderTitle" class="text-lg font-bold text-slate-900">Construction Programme & Critical Path</h2>
+            <p id="schedHeaderSubtitle" class="text-xs text-slate-500">Timeline and weather constraints loaded from saved project schedule</p>
           </div>
           <div class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-xs text-amber-800">
             <span>Daily Delay Financial Carrying Impact: </span>
-            <b id="schedDailyDelayCost" class="text-amber-950 font-bold">GHS 1,020 / day ($63.75/day)</b>
+            <b id="schedDailyDelayCost" class="text-amber-950 font-bold">—</b>
           </div>
         </div>
 
@@ -622,25 +668,25 @@
 
         <!-- China Sourcing KPI Summary Row -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Total cost to procure these 5 finish & fitting packages from Greater Accra showrooms">
-            <span class="text-slate-500 font-semibold block">Local Accra Procurement</span>
-            <span class="text-base font-extrabold text-slate-800" id="chinaSumLocalGhs">GHS 350,200</span>
-            <span class="text-[11px] text-slate-500 block" id="chinaSumLocalUsd">$21,888 USD</span>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Total cost to procure packages from local showrooms">
+            <span class="text-slate-500 font-semibold block">Local Procurement</span>
+            <span class="text-base font-extrabold text-slate-800" id="chinaSumLocalGhs">—</span>
+            <span class="text-[11px] text-slate-500 block" id="chinaSumLocalUsd">—</span>
           </div>
-          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="All-in landed cost at Accra site: FOB factory + Sea freight + 20% ECOWAS CET duty + Tema port clearing + local haulage">
-            <span class="text-slate-500 font-semibold block">China Landed (CIF Tema)</span>
-            <span class="text-base font-extrabold text-blue-700" id="chinaSumLandedGhs">GHS 231,550</span>
-            <span class="text-[11px] text-slate-500 block" id="chinaSumLandedUsd">$14,472 USD</span>
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="All-in landed cost at site: FOB factory + Sea freight + ECOWAS CET duty + port clearing + local haulage">
+            <span class="text-slate-500 font-semibold block">China Landed (CIF Port)</span>
+            <span class="text-base font-extrabold text-blue-700" id="chinaSumLandedGhs">—</span>
+            <span class="text-[11px] text-slate-500 block" id="chinaSumLandedUsd">—</span>
           </div>
           <div class="p-3 bg-emerald-50 rounded-lg border border-emerald-200" title="Net financial savings delivered to the developer after all import tariffs, taxes, and shipping expenses">
             <span class="text-emerald-700 font-bold block">Net Procurement Savings</span>
-            <span class="text-base font-extrabold text-emerald-800" id="chinaSumSavingsGhs">GHS 118,650</span>
-            <span class="text-[11px] text-emerald-700 font-semibold block" id="chinaSumSavingsUsd">$7,416 USD</span>
+            <span class="text-base font-extrabold text-emerald-800" id="chinaSumSavingsGhs">—</span>
+            <span class="text-[11px] text-emerald-700 font-semibold block" id="chinaSumSavingsUsd">—</span>
           </div>
-          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Average net percentage saving across all 5 finishing and interior packages">
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200" title="Average net percentage saving across saved import packages">
             <span class="text-slate-500 font-semibold block">Average Cost Reduction</span>
-            <span class="text-base font-extrabold text-emerald-600" id="chinaSumSavingsPct">33.9% Net</span>
-            <span class="text-[11px] text-slate-500 block">50-Day Ocean Transit</span>
+            <span class="text-base font-extrabold text-emerald-600" id="chinaSumSavingsPct">—</span>
+            <span class="text-[11px] text-slate-500 block" id="chinaSumTransitNote">—</span>
           </div>
         </div>
 
@@ -649,7 +695,7 @@
           <i class="fa-solid fa-triangle-exclamation text-amber-600 text-sm mt-0.5"></i>
           <div>
             <span class="font-bold">Logistics & Ordering Window Milestone:</span>
-            <span> Consolidate all packages into one 40ft High-Cube container (Shenzhen/Guangzhou to Tema Port). Estimated ocean transit time: <b>35-42 days</b> plus <b>7-10 days</b> for Ghana Revenue Authority (GRA) customs clearance. Orders must be confirmed by <b>January 15, 2027</b> to guarantee on-site delivery for plastering and first-fix finishes by March 25, 2027.</span>
+            <span id="chinaLogisticsNotice">Load project procurement data to view consolidated import logistics and ordering windows.</span>
           </div>
         </div>
 
@@ -731,23 +777,23 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 font-medium">Borrowing Principal:</span>
-            <div id="finLoanPrincipal" class="text-base font-bold text-slate-900 mt-1">GHS 1,465,854</div>
-            <span class="text-[11px] text-slate-500">65% Debt Ratio</span>
+            <div id="finLoanPrincipal" class="text-base font-bold text-slate-900 mt-1">—</div>
+            <span id="finDebtRatioSub" class="text-[11px] text-slate-500">—</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 font-medium">Equity Required:</span>
-            <div id="finEquityRequired" class="text-base font-bold text-slate-900 mt-1">GHS 789,305</div>
-            <span class="text-[11px] text-slate-500">35% Equity Contribution</span>
+            <div id="finEquityRequired" class="text-base font-bold text-slate-900 mt-1">—</div>
+            <span id="finEquityRatioSub" class="text-[11px] text-slate-500">—</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 font-medium">Total Interest Accrued:</span>
-            <div id="finTotalInterest" class="text-base font-bold text-rose-700 mt-1">GHS 216,803</div>
-            <span class="text-[11px] text-slate-500">6 mo construction + 3 mo holding</span>
+            <div id="finTotalInterest" class="text-base font-bold text-rose-700 mt-1">—</div>
+            <span id="finInterestTermSub" class="text-[11px] text-slate-500">—</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 font-medium">Loan Origination Fee:</span>
-            <div id="finOriginationFee" class="text-base font-bold text-slate-900 mt-1">GHS 29,317</div>
-            <span class="text-[11px] text-slate-500">2.0% Facility Surcharge</span>
+            <div id="finOriginationFee" class="text-base font-bold text-slate-900 mt-1">—</div>
+            <span id="finOriginationSub" class="text-[11px] text-slate-500">—</span>
           </div>
         </div>
       </div>
@@ -855,27 +901,29 @@
           </button>
         </div>
 
+        <div id="mcErrorBanner" class="hidden bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 mb-4 text-xs"></div>
+
         <!-- Probabilities Row -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 text-xs">Prob. of Financial Loss:</span>
-            <div id="mcProbLoss" class="text-xl font-bold text-emerald-700 mt-1">0.00%</div>
-            <span class="text-[11px] text-emerald-600">Extremely Low Loss Risk</span>
+            <div id="mcProbLoss" class="text-xl font-bold text-emerald-700 mt-1">—</div>
+            <span id="mcProbLossSub" class="text-[11px] text-slate-500">Awaiting simulation</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 text-xs">Prob. of Net ROI >= 20%:</span>
-            <div id="mcProbRoi20" class="text-xl font-bold text-blue-700 mt-1">99.88%</div>
-            <span class="text-[11px] text-blue-600">Near Certain Hurdle Achievement</span>
+            <div id="mcProbRoi20" class="text-xl font-bold text-blue-700 mt-1">—</div>
+            <span id="mcProbRoi20Sub" class="text-[11px] text-slate-500">Awaiting simulation</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 text-xs">Prob. of Net ROI >= 30%:</span>
-            <div id="mcProbRoi30" class="text-xl font-bold text-indigo-700 mt-1">95.40%</div>
-            <span class="text-[11px] text-indigo-600">High Probability</span>
+            <div id="mcProbRoi30" class="text-xl font-bold text-indigo-700 mt-1">—</div>
+            <span id="mcProbRoi30Sub" class="text-[11px] text-slate-500">Awaiting simulation</span>
           </div>
           <div class="bg-slate-50 border rounded-lg p-3">
             <span class="text-slate-500 text-xs">Prob. of Budget Overrun:</span>
-            <div id="mcProbOverrun" class="text-xl font-bold text-amber-700 mt-1">21.50%</div>
-            <span class="text-[11px] text-amber-600">Driven by Material Inflation</span>
+            <div id="mcProbOverrun" class="text-xl font-bold text-amber-700 mt-1">—</div>
+            <span id="mcProbOverrunSub" class="text-[11px] text-slate-500">Awaiting simulation</span>
           </div>
         </div>
 
@@ -894,15 +942,15 @@
             <div class="space-y-2">
               <div class="flex justify-between py-1 border-b">
                 <span class="text-slate-600">P10 (Optimistic):</span>
-                <span id="mcCostP10" class="font-bold text-slate-800">$128,450 USD (GHS 2,055,200)</span>
+                <span id="mcCostP10" class="font-bold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1 border-b">
                 <span class="text-slate-600">P50 (Median Baseline):</span>
-                <span id="mcCostP50" class="font-bold text-slate-800">$138,685 USD (GHS 2,218,960)</span>
+                <span id="mcCostP50" class="font-bold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1">
                 <span class="text-slate-600">P90 (Conservative Shock):</span>
-                <span id="mcCostP90" class="font-bold text-slate-800">$153,042 USD (GHS 2,448,672)</span>
+                <span id="mcCostP90" class="font-bold text-slate-800">—</span>
               </div>
             </div>
           </div>
@@ -911,16 +959,16 @@
             <h4 class="font-bold text-slate-800 text-sm mb-3">Simulated Contingency Adequacy Analysis</h4>
             <div class="space-y-2">
               <div class="flex justify-between py-1 border-b">
-                <span class="text-slate-600">Default 10% Provision:</span>
-                <span id="mcContDefault" class="font-bold text-slate-800">GHS 152,988 ($9,562 USD)</span>
+                <span class="text-slate-600">Configured Contingency Provision:</span>
+                <span id="mcContDefault" class="font-bold text-slate-800">—</span>
               </div>
               <div class="flex justify-between py-1 border-b">
                 <span class="text-slate-600">Simulated P90 Requirement:</span>
-                <span id="mcContSimulated" class="font-bold text-amber-700">GHS 178,540 (11.7%)</span>
+                <span id="mcContSimulated" class="font-bold text-amber-700">—</span>
               </div>
               <div class="flex justify-between py-1">
                 <span class="text-slate-600">Contingency Recommendation:</span>
-                <span id="mcContFinding" class="font-bold text-amber-800">BUFFER EXPANSION RECOMMENDED</span>
+                <span id="mcContFinding" class="font-bold text-amber-800">—</span>
               </div>
             </div>
           </div>
@@ -938,18 +986,18 @@
 
         <form id="formParameters" onsubmit="saveParameters(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
           
-          <!-- Section: Ghana 16 Regions & 261 MMDAs Geographic Location & Price Fluctuation Engine -->
-          <div class="sm:col-span-2 lg:col-span-3 p-4 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-3" title="Ghana 16 Regions & 261 MMDAs Engine: Automatically computes haulage premiums from Tema/Takoradi ports, local sand/granite quarry haulage, regional artisan wage scales, and District Assembly building permit statutory fees.">
+          <!-- Section: Ghana 16 Regions & Representative MMDAs Geographic Location & Price Fluctuation Engine -->
+          <div class="sm:col-span-2 lg:col-span-3 p-4 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-3" title="Ghana Regional Location Engine: Automatically computes haulage premiums from Tema/Takoradi ports, local sand/granite quarry haulage, regional artisan wage scales, and District Assembly building permit statutory fees.">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/60 pb-3">
               <div>
                 <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <i class="fa-solid fa-map-location-dot text-blue-600"></i>
-                  <span>Geographic Location & Regional Price Fluctuation Engine (16 Regions & 261 MMDAs)</span>
+                  <span>Geographic Location & Regional Price Fluctuation Engine (16 Regions & MMDAs)</span>
                 </h3>
-                <p class="text-[11px] text-slate-600">Models freight haulage surcharges from Tema port (e.g. +6% Kumasi, +18% Tamale, +24% Bolgatanga), regional artisan wages, and MMDA statutory permitting fees.</p>
+                <p class="text-[11px] text-slate-600">Models freight haulage surcharges from port nodes, regional artisan wages, and MMDA statutory permitting fees.</p>
               </div>
               <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-blue-100 text-blue-800 border border-blue-200" id="locCompositeBadge">
-                Composite Factor: 1.000x
+                Composite Factor: —
               </span>
             </div>
 
@@ -968,21 +1016,21 @@
               <!-- MMDA / District Select -->
               <div>
                 <label class="block font-semibold text-slate-700 mb-1" title="Select the Metropolitan, Municipal, or District Assembly (MMDA) where construction is located">
-                  <i class="fa-solid fa-building-flag text-indigo-600 mr-1"></i> MMDA / District Assembly (261):
+                  <i class="fa-solid fa-building-flag text-indigo-600 mr-1"></i> MMDA / District Assembly:
                 </label>
                 <select id="selMMDA" onchange="onMMDAChanged()" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800 font-sans">
                   <!-- Cascading populated via /api/project/locations/mmdas -->
                 </select>
-                <span class="text-[10px] text-slate-500 font-medium" id="locMmdaCategoryText">Metropolitan Assembly</span>
+                <span class="text-[10px] text-slate-500 font-medium" id="locMmdaCategoryText">—</span>
               </div>
 
               <!-- Distance from Tema Port -->
               <div class="p-2.5 bg-white border border-slate-200 rounded-lg">
                 <span class="text-[10px] text-slate-500 block uppercase font-medium">Tema Port Haulage:</span>
-                <span class="text-sm font-bold text-slate-900 font-mono" id="locDistanceKm">25 km</span>
+                <span class="text-sm font-bold text-slate-900 font-mono" id="locDistanceKm">—</span>
                 <div class="text-[10px] text-slate-500 flex items-center justify-between mt-1">
                   <span>Mat. Index (LFM):</span>
-                  <span class="font-mono font-bold text-blue-700" id="locMatIndex">1.000x</span>
+                  <span class="font-mono font-bold text-blue-700" id="locMatIndex">—</span>
                 </div>
               </div>
 
@@ -990,12 +1038,12 @@
               <div class="p-2.5 bg-white border border-slate-200 rounded-lg">
                 <span class="text-[10px] text-slate-500 block uppercase font-medium">Artisan Wage / MMDA Permit:</span>
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-mono font-bold text-slate-800" id="locLabIndex">Wage: 1.000x</span>
-                  <span class="text-xs font-mono font-bold text-emerald-700" id="locPermitFeeText">Permit: GHS 45k</span>
+                  <span class="text-xs font-mono font-bold text-slate-800" id="locLabIndex">Wage: —</span>
+                  <span class="text-xs font-mono font-bold text-emerald-700" id="locPermitFeeText">Permit: —</span>
                 </div>
                 <div class="text-[10px] text-slate-500 mt-1 flex justify-between">
                   <span>Land Benchmark:</span>
-                  <span class="font-mono font-bold text-slate-700" id="locLandBenchText">GHS 180,000</span>
+                  <span class="font-mono font-bold text-slate-700" id="locLandBenchText">—</span>
                 </div>
               </div>
             </div>
@@ -1003,55 +1051,55 @@
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Number of Dwelling Units:</label>
-            <input type="number" id="inpUnitsCount" min="1" max="10" class="w-full border rounded-lg p-2 font-mono" value="1">
-            <span class="text-[11px] text-slate-500">1 Unit (Single Villa) or 4 Units (Full Block Scheme)</span>
+            <input type="number" id="inpUnitsCount" min="1" max="100" class="w-full border rounded-lg p-2 font-mono" placeholder="Saved unit count">
+            <span class="text-[11px] text-slate-500">Number of identical residential units in scheme</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Expected Selling Price (USD / Unit):</label>
-            <input type="number" id="inpSellingPriceUSD" step="1000" class="w-full border rounded-lg p-2 font-mono" value="230000">
-            <span class="text-[11px] text-slate-500">Baseline default: $230,000 USD</span>
+            <input type="number" id="inpSellingPriceUSD" step="1000" class="w-full border rounded-lg p-2 font-mono" placeholder="Saved selling price USD">
+            <span class="text-[11px] text-slate-500">Projected market sales price per dwelling unit</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Exchange Rate (GHS / USD):</label>
-            <input type="number" id="inpExchangeRate" step="0.05" class="w-full border rounded-lg p-2 font-mono" value="16.00">
+            <input type="number" id="inpExchangeRate" step="0.05" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 16.00">
             <span class="text-[11px] text-slate-500">Bank of Ghana market reference</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Annual Borrowing Interest Rate (%):</label>
-            <input type="number" id="inpInterestRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" value="25.0">
-            <span class="text-[11px] text-slate-500">Commercial construction debt assumption</span>
+            <input type="number" id="inpInterestRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 25.0">
+            <span class="text-[11px] text-slate-500">Commercial construction debt interest rate</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Contingency & Inflation Buffer (%):</label>
-            <input type="number" id="inpContingencyRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" value="10.0">
+            <input type="number" id="inpContingencyRate" step="0.5" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 10.0">
             <span class="text-[11px] text-slate-500">Applied to eligible construction base</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Land Acquisition Cost (GHS / Unit):</label>
-            <input type="number" id="inpLandCostGHS" step="5000" class="w-full border rounded-lg p-2 font-mono" value="180000">
-            <span class="text-[11px] text-slate-500">Greater Accra residential site allocation</span>
+            <input type="number" id="inpLandCostGHS" step="5000" class="w-full border rounded-lg p-2 font-mono" placeholder="Optional — enter confirmed land cost">
+            <span class="text-[11px] text-slate-500">Leave blank if land valuation has not been confirmed</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Owner Equity Contribution (GHS):</label>
-            <input type="number" id="inpEquityGHS" step="10000" class="w-full border rounded-lg p-2 font-mono" value="500000">
+            <input type="number" id="inpEquityGHS" step="10000" class="w-full border rounded-lg p-2 font-mono" placeholder="Committed equity GHS">
             <span class="text-[11px] text-slate-500">Committed developer capital</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1">Construction Duration (Months):</label>
-            <input type="number" id="inpDurationMonths" min="3" max="24" class="w-full border rounded-lg p-2 font-mono" value="6">
-            <span class="text-[11px] text-slate-500">Nov 30, 2026 to May 30, 2027</span>
+            <input type="number" id="inpDurationMonths" min="1" max="60" class="w-full border rounded-lg p-2 font-mono" placeholder="Months">
+            <span class="text-[11px] text-slate-500">Estimated active build duration</span>
           </div>
 
           <div>
             <label class="block font-semibold text-slate-700 mb-1" title="Post-construction holding duration before final sales settlement and capital repatriation.">Holding Period Before Sale (Months):</label>
-            <input type="number" id="inpHoldingMonths" min="0" max="24" class="w-full border rounded-lg p-2 font-mono" value="3">
+            <input type="number" id="inpHoldingMonths" min="0" max="24" class="w-full border rounded-lg p-2 font-mono" placeholder="Months">
             <span class="text-[11px] text-slate-500">Post-construction sales period</span>
           </div>
 
@@ -1061,21 +1109,21 @@
               <i class="fa-solid fa-ship text-blue-600"></i>
               <span>Procurement Sourcing Strategy & Material Specifications</span>
             </h3>
-            <p class="text-[11px] text-slate-500">Configure international material imports (China CIF Tema), surface finishing grades, and site utility infrastructure.</p>
+            <p class="text-[11px] text-slate-500">Configure international material imports (CIF port), surface finishing grades, and site utility infrastructure.</p>
           </div>
 
           <!-- China Direct Sourcing Toggle Card -->
-          <div class="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2 sm:col-span-2 lg:col-span-1" title="Direct CIF import from China: Foshan tiles, Chaozhou sanitaryware, Guangzhou modular kitchens, and Yongkang security doors. Net savings ~GHS 125,000 per unit after 20% ECOWAS CET duty, freight and Tema clearing.">
+          <div class="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2 sm:col-span-2 lg:col-span-1" title="Direct CIF import sourcing strategy comparison against local procurement.">
             <div class="flex items-center justify-between">
               <label for="inpChinaSourcing" class="font-bold text-slate-900 flex items-center cursor-pointer text-xs">
                 <i class="fa-solid fa-plane-arrival mr-1.5 text-blue-600"></i> China Direct Sourcing
               </label>
               <input type="checkbox" id="inpChinaSourcing" class="w-4 h-4 text-blue-600 rounded cursor-pointer">
             </div>
-            <p class="text-[11px] text-slate-600">Import finishes & fittings CIF to Tema Port. Saves ~GHS 125,000 (~$7,815 USD) with a 50-day ocean transit lead time.</p>
+            <p class="text-[11px] text-slate-600">Import eligible finishing packages CIF to Tema Port based on project procurement quotes.</p>
             <div class="text-[10px] font-mono font-semibold text-blue-800 bg-white/80 p-1.5 rounded border border-blue-100 flex justify-between">
-              <span>Avg. Package Saving:</span>
-              <span class="text-emerald-700 font-bold">~34.5% Net</span>
+              <span>Saved Package Saving:</span>
+              <span id="settingsChinaSavingBadge" class="text-emerald-700 font-bold">—</span>
             </div>
           </div>
 
@@ -1089,7 +1137,7 @@
               <option value="ECONOMY">Economy: Leyland / Azar Paints 2-Coat (GHS 45/m²)</option>
               <option value="PREMIUM_TEXTURED">Premium: Marmoran Textured Acrylic / Silk (GHS 95/m²)</option>
             </select>
-            <span class="text-[11px] text-slate-500 block">Covers 1,050 m² internal & external walls plus ceilings</span>
+            <span class="text-[11px] text-slate-500 block">Applied to painted internal & external wall and ceiling areas</span>
           </div>
 
           <!-- Utilities Infrastructure Options -->
@@ -1099,7 +1147,7 @@
             </label>
             <select id="selUtilitiesSpec" class="w-full border rounded-lg p-2 bg-white font-semibold text-slate-800">
               <option value="STANDARD">Standard: Conventional 3-Chamber Septic Tank & Soakaway (GHS 65k)</option>
-              <option value="BIODIGESTER_ECO">Eco Biofil: Biological Digester + Soakaway (GHS 28k - Saves GHS 37k)</option>
+              <option value="BIODIGESTER_ECO">Eco Biofil: Biological Digester + Soakaway (GHS 28k)</option>
               <option value="SELF_SUFFICIENT">Self-Sufficient: Mechanized Borehole + RO Plant + Biofil (GHS 95k)</option>
             </select>
             <span class="text-[11px] text-slate-500 block">Drainage, waste management & permanent service connections</span>
@@ -1107,13 +1155,13 @@
 
           <!-- Temporary Site Utilities Allowance -->
           <div>
-            <label class="block font-semibold text-slate-700 mb-1" title="Preliminary allowance for site water supply (GWCL or mobile tankers) and temporary electricity setup during 6-month construction.">Temporary Site Utilities (GHS):</label>
-            <input type="number" id="inpTempUtilities" step="1000" class="w-full border rounded-lg p-2 font-mono" value="25000">
+            <label class="block font-semibold text-slate-700 mb-1" title="Preliminary allowance for site water supply and temporary electricity setup during construction.">Temporary Site Utilities (GHS):</label>
+            <input type="number" id="inpTempUtilities" step="1000" class="w-full border rounded-lg p-2 font-mono" placeholder="Saved allowance GHS">
             <span class="text-[11px] text-slate-500">Water tankers, temporary power panel & site security lighting</span>
           </div>
 
           <div class="sm:col-span-2 lg:col-span-3 pt-3 border-t flex justify-end space-x-3">
-            <button type="button" onclick="loadInitialData()" class="px-4 py-2 border rounded-lg text-slate-700 font-semibold hover:bg-slate-50">Reset to Defaults</button>
+            <button type="button" onclick="loadInitialData()" class="px-4 py-2 border rounded-lg text-slate-700 font-semibold hover:bg-slate-50">Reload Saved Values</button>
             <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">Save & Recalculate System</button>
           </div>
         </form>
@@ -1154,22 +1202,22 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-slate-100 text-xs">
           <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
             <span class="text-slate-500 font-semibold block">Active Project Baseline</span>
-            <span class="text-base font-extrabold text-blue-700" id="histActiveTag">REV-01</span>
-            <span class="text-[11px] text-slate-600 block truncate" id="histActivePlanName">Augustus_Architectural.pdf</span>
+            <span class="text-base font-extrabold text-blue-700" id="histActiveTag">—</span>
+            <span class="text-[11px] text-slate-600 block truncate" id="histActivePlanName">No active revision</span>
           </div>
           <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
             <span class="text-slate-500 font-semibold block">Baseline Gross Floor Area</span>
-            <span class="text-base font-extrabold text-slate-800"><span id="histActiveGfa">245.8</span> m²</span>
-            <span class="text-[11px] text-slate-500 block">Net Usable: <span id="histActiveNet">212.5</span> m²</span>
+            <span class="text-base font-extrabold text-slate-800"><span id="histActiveGfa">—</span> m²</span>
+            <span class="text-[11px] text-slate-500 block">Net Usable: <span id="histActiveNet">—</span> m²</span>
           </div>
           <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
             <span class="text-slate-500 font-semibold block">Total Construction Budget</span>
-            <span class="text-base font-extrabold text-emerald-700" id="histActiveBudgetGhs">GHS 1,682,864</span>
-            <span class="text-[11px] text-slate-500 block" id="histActiveBudgetUsd">$105,179 USD</span>
+            <span class="text-base font-extrabold text-emerald-700" id="histActiveBudgetGhs">—</span>
+            <span class="text-[11px] text-slate-500 block" id="histActiveBudgetUsd">—</span>
           </div>
           <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
             <span class="text-slate-500 font-semibold block">Revisions In Audit Trail</span>
-            <span class="text-base font-extrabold text-purple-700"><span id="histTotalCount">2</span> Versions</span>
+            <span class="text-base font-extrabold text-purple-700"><span id="histTotalCount">0</span> Versions</span>
             <span class="text-[11px] text-slate-500 block">Full 20-Col Snapshots</span>
           </div>
         </div>
@@ -1432,15 +1480,96 @@
     </div>
   </div>
 
+  <!-- MODAL TO CREATE A NEW ISOLATED PROJECT -->
+  <div id="modalCreateProject" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 text-xs space-y-4">
+      <div class="flex justify-between items-center border-b pb-2">
+        <div class="flex items-center space-x-2">
+          <i class="fa-solid fa-folder-plus text-blue-600 text-base"></i>
+          <h3 class="font-bold text-slate-900 text-sm">Create New Project</h3>
+        </div>
+        <button onclick="closeCreateProjectModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-base"></i></button>
+      </div>
+
+      <form id="formCreateProject" onsubmit="submitCreateProject(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Client Name:</label>
+            <input type="text" id="newProjClient" class="w-full border rounded-lg p-2" placeholder="Enter client name" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Project Name:</label>
+            <input type="text" id="newProjName" class="w-full border rounded-lg p-2" placeholder="Enter project name" required>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Property Type:</label>
+          <input type="text" id="newProjType" class="w-full border rounded-lg p-2" placeholder="e.g. Residential townhouse development" required>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Region:</label>
+            <select id="newProjRegion" onchange="populateNewProjectMMDAs(this.value)" class="w-full border rounded-lg p-2 bg-white" required></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">MMDA / District:</label>
+            <select id="newProjMMDA" class="w-full border rounded-lg p-2 bg-white" required></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">GFA (m²):</label>
+            <input type="number" step="0.1" min="1" id="newProjGfa" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 220" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Units:</label>
+            <input type="number" min="1" max="500" id="newProjUnits" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 1" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">FX Rate (GHS/USD):</label>
+            <input type="number" step="0.01" min="0.1" id="newProjFx" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 16.0" required>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Selling Price (USD):</label>
+            <input type="number" step="100" min="1" id="newProjSellUsd" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 200000" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Base Cost (GHS):</label>
+            <input type="number" step="100" min="1" id="newProjCostGhs" class="w-full border rounded-lg p-2 font-mono" placeholder="e.g. 950000" required>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Land Cost (GHS, opt):</label>
+            <input type="number" step="100" min="0" id="newProjLandGhs" class="w-full border rounded-lg p-2 font-mono" placeholder="Optional">
+          </div>
+        </div>
+
+        <div id="createProjError" class="hidden text-rose-700 bg-rose-50 border border-rose-200 rounded p-2"></div>
+
+        <div class="pt-2 border-t flex justify-end space-x-2">
+          <button type="button" onclick="closeCreateProjectModal()" class="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">Cancel</button>
+          <button type="submit" id="btnSubmitNewProject" class="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- APPLICATION SCRIPTS -->
   <script>
-    // State variables
+    // State variables (strictly loaded from database APIs)
     let currentCurrencyMode = 'BOTH';
-    let activeDrawingFile = 'Augustus_Architectural.pdf';
-    let activeDrawingPage = 3;
+    let activeProjectId = null;
+    let projectsList = [];
+    let activeDrawingFile = null;
+    let activeDrawingPage = 1;
     let activeDrawingScale = '1:100';
     let appData = {
-      parameters: {},
+      parameters: null,
       financials: null,
       boq: null,
       schedule: null,
@@ -1449,11 +1578,119 @@
       drawingsList: [],
       sensitivities: null,
       monteCarlo: null,
+      monteCarloError: null,
       history: null
     };
 
     let chartCostInstance = null;
     let chartHistInstance = null;
+    let cachedRegions = [];
+
+    function withProject(url) {
+      if (!activeProjectId) return url;
+      const sep = url.includes('?') ? '&' : '?';
+      return `${url}${sep}project_id=${encodeURIComponent(activeProjectId)}`;
+    }
+
+    async function apiFetchJson(url, options = {}) {
+      const response = await fetch(url, options);
+      let data = null;
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const text = await response.text();
+        data = { detail: text || response.statusText };
+      }
+      if (!response.ok) {
+        const msg = (data && data.detail) ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : `HTTP ${response.status}`;
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    function setLoadingState(isLoading) {
+      const banner = document.getElementById('globalLoadingBanner');
+      if (banner) banner.classList.toggle('hidden', !isLoading);
+    }
+
+    function showGlobalError(message) {
+      const banner = document.getElementById('globalErrorBanner');
+      const text = document.getElementById('globalErrorText');
+      if (text) text.innerText = message || 'Failed to load data from backend database.';
+      if (banner) banner.classList.remove('hidden');
+    }
+
+    function hideGlobalError() {
+      const banner = document.getElementById('globalErrorBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function clearStaleState() {
+      appData = {
+        parameters: null,
+        financials: null,
+        boq: null,
+        schedule: null,
+        procurement: null,
+        drawings: null,
+        drawingsList: [],
+        sensitivities: null,
+        monteCarlo: null,
+        monteCarloError: null,
+        history: null
+      };
+      activeDrawingFile = null;
+      activeDrawingPage = 1;
+      if (chartCostInstance) {
+        chartCostInstance.destroy();
+        chartCostInstance = null;
+      }
+      if (chartHistInstance) {
+        chartHistInstance.destroy();
+        chartHistInstance = null;
+      }
+      const dashIds = [
+        'dashBreakEven', 'dashSafetyMargin', 'dashBudgetGHS', 'dashBudgetUSD', 'dashContingencyVal',
+        'dashTdcGHS', 'dashTdcUSD', 'dashFinancingVal', 'dashProfitGHS', 'dashProfitUSD',
+        'dashRoiVal', 'dashRoeVal', 'dashProgressPct', 'dashDaysRemaining', 'dashCpiVal', 'dashSpiVal',
+        'dashGfa', 'dashCostM2', 'dashCostSqft', 'dashCommittedSpend', 'dashUncommittedBudget',
+        'dashIrrVal', 'dashEqIrrVal', 'takeoffGfaDisplay', 'takeoffNetDisplay', 'takeoffExtWallDisplay',
+        'takeoffActiveRevBadge', 'boqReconciledGrandTotal', 'schedDailyDelayCost',
+        'chinaSumLocalGhs', 'chinaSumLocalUsd', 'chinaSumLandedGhs', 'chinaSumLandedUsd',
+        'chinaSumSavingsGhs', 'chinaSumSavingsUsd', 'chinaSumSavingsPct', 'chinaSumTransitNote',
+        'finLoanPrincipal', 'finEquityRequired', 'finTotalInterest', 'finOriginationFee',
+        'mcProbLoss', 'mcProbRoi20', 'mcProbRoi30', 'mcProbOverrun',
+        'mcCostP10', 'mcCostP50', 'mcCostP90', 'mcContDefault', 'mcContSimulated', 'mcContFinding',
+        'histActiveTag', 'histActiveGfa', 'histActiveNet', 'histActiveBudgetGhs', 'histActiveBudgetUsd'
+      ];
+      dashIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = '—';
+      });
+      const recBadge = document.getElementById('recDecisionBadge');
+      if (recBadge) {
+        recBadge.innerText = 'NO DATA';
+        recBadge.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-slate-500 text-white';
+      }
+      const recStatus = document.getElementById('recStatusDesc');
+      if (recStatus) recStatus.innerText = 'No project data loaded';
+      const recAdvice = document.getElementById('recKeyAdvice');
+      if (recAdvice) recAdvice.innerText = '—';
+      const tbodyIds = ['tblMeasurementsBody', 'tblBoqBody', 'tblScheduleBody', 'tblInventoryBody', 'tblChinaSourcingBody', 'tblCashFlowBody', 'tblFxSensitivityBody', 'tblHistoryBody'];
+      tbodyIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
+      ['milestonesContainer', 'procurementAlertsContainer', 'rfqContainer', 'targetPricesGrid'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
+      const histCount = document.getElementById('histTotalCount');
+      if (histCount) histCount.innerText = '0';
+      const histPlan = document.getElementById('histActivePlanName');
+      if (histPlan) histPlan.innerText = 'No active revision';
+    }
 
     // Currency Formatter Helpers
     function formatCurrency(valGHS, valUSD, forceCurrency = null) {
@@ -1487,36 +1724,98 @@
       const activeNav = document.getElementById(`nav-${tabId}`);
       if (activeEl) activeEl.classList.remove('hidden');
       if (activeNav) activeNav.className = 'py-3 px-1 tab-active transition flex items-center space-x-1.5 whitespace-nowrap';
-      if (tabId === 'history') {
-        renderHistory();
+      if (tabId === 'history') renderHistory();
+    }
+
+    async function loadProjectsSelector() {
+      const res = await apiFetchJson('/api/projects');
+      projectsList = res.projects || [];
+      const sel = document.getElementById('selActiveProject');
+      if (sel) {
+        if (projectsList.length === 0) {
+          sel.innerHTML = '<option value="">No projects</option>';
+        } else {
+          sel.innerHTML = projectsList.map(p => `<option value="${p.id}">#${p.id}: ${p.project_name} (${p.client_name})</option>`).join('');
+          const storedId = parseInt(localStorage.getItem('apataiq_active_project_id') || '', 10);
+          if (!activeProjectId || !projectsList.some(p => p.id === activeProjectId)) {
+            if (storedId && projectsList.some(p => p.id === storedId)) {
+              activeProjectId = storedId;
+            } else {
+              activeProjectId = projectsList[0].id;
+            }
+          }
+          sel.value = String(activeProjectId);
+          localStorage.setItem('apataiq_active_project_id', String(activeProjectId));
+        }
       }
+      return projectsList;
+    }
+
+    async function onActiveProjectChanged(val) {
+      const parsed = parseInt(val, 10);
+      if (!parsed || parsed === activeProjectId) return;
+      activeProjectId = parsed;
+      localStorage.setItem('apataiq_active_project_id', String(activeProjectId));
+      activeDrawingFile = null;
+      activeDrawingPage = 1;
+      await loadInitialData();
     }
 
     // Data Loaders
     async function loadInitialData() {
+      setLoadingState(true);
+      hideGlobalError();
+      const emptyBanner = document.getElementById('globalEmptyProjectBanner');
+      if (emptyBanner) emptyBanner.classList.add('hidden');
+
       try {
-        const [pRes, fRes, bRes, sRes, prRes, dListRes, snRes, mRes, hRes] = await Promise.all([
-          fetch('/api/project/parameters').then(r => r.json()),
-          fetch('/api/project/financials').then(r => r.json()),
-          fetch('/api/project/boq').then(r => r.json()),
-          fetch('/api/project/schedule').then(r => r.json()),
-          fetch('/api/project/procurement').then(r => r.json()),
-          fetch('/api/project/drawings/list').then(r => r.json()),
-          fetch('/api/project/sensitivities').then(r => r.json()),
-          fetch('/api/project/simulate', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({iterations: 10000})}).then(r => r.json()),
-          fetch('/api/project/history').then(r => r.json())
+        const projects = await loadProjectsSelector();
+        if (!projects || projects.length === 0) {
+          clearStaleState();
+          document.getElementById('headerProjectName').innerText = 'No project selected';
+          document.getElementById('headerLocationText').innerText = '—';
+          document.getElementById('headerLocationBadge').innerText = '—';
+          document.getElementById('headerLocationFactorBadge').innerText = '—';
+          document.getElementById('headerFxDisplay').innerText = '—';
+          if (emptyBanner) emptyBanner.classList.remove('hidden');
+          return;
+        }
+
+        const [pRes, fRes, bRes, sRes, prRes, dListRes, snRes, hRes] = await Promise.all([
+          apiFetchJson(withProject('/api/project/parameters')),
+          apiFetchJson(withProject('/api/project/financials')),
+          apiFetchJson(withProject('/api/project/boq')),
+          apiFetchJson(withProject('/api/project/schedule')),
+          apiFetchJson(withProject('/api/project/procurement')),
+          apiFetchJson(withProject('/api/project/drawings/list')),
+          apiFetchJson(withProject('/api/project/sensitivities')),
+          apiFetchJson(withProject('/api/project/history'))
         ]);
+
+        let mcRes = null;
+        let mcErr = null;
+        try {
+          mcRes = await apiFetchJson(withProject('/api/project/simulate'), {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({iterations: 10000})
+          });
+        } catch (simErr) {
+          mcErr = simErr.message;
+        }
 
         appData.parameters = pRes;
         appData.financials = fRes;
         appData.boq = bRes;
         appData.schedule = sRes;
         appData.procurement = prRes;
-        appData.drawingsList = dListRes;
+        appData.drawingsList = Array.isArray(dListRes) ? dListRes : [];
         appData.sensitivities = snRes;
-        appData.monteCarlo = mRes;
+        appData.monteCarlo = mcRes;
+        appData.monteCarloError = mcErr;
         appData.history = hRes;
 
+        document.getElementById('headerProjectName').innerText = `${pRes.project_name} (${pRes.client_name})`;
         document.getElementById('headerFxDisplay').innerText = Number(pRes.exchange_rate_ghs_usd).toFixed(2);
 
         populateSettingsForm();
@@ -1532,6 +1831,10 @@
         renderMonteCarlo();
       } catch (err) {
         console.error('Failed to load initial project data:', err);
+        clearStaleState();
+        showGlobalError(`Failed to load persisted project data: ${err.message}`);
+      } finally {
+        setLoadingState(false);
       }
     }
 
@@ -1539,16 +1842,20 @@
       const f = appData.financials;
       if (!f) return;
 
-      // Recommendation Banner
       const rec = f.recommendation;
       const hero = document.getElementById('recHeroCard');
       const badge = document.getElementById('recDecisionBadge');
       const icon = document.getElementById('recBadgeIcon');
-      
+
       badge.innerText = rec.decision;
       document.getElementById('recStatusDesc').innerText = rec.status_description;
-      document.getElementById('recKeyAdvice').innerText = rec.action_recommendations.join(' ');
-      document.getElementById('dashBreakEven').innerText = `$${Number(f.revenue_profitability.break_even_price_per_unit_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+      document.getElementById('recKeyAdvice').innerText = (rec.action_recommendations || []).join(' ');
+
+      const sellUsd = (appData.parameters && appData.parameters.expected_selling_price_usd) || 0;
+      const beUsd = f.revenue_profitability.break_even_price_per_unit_usd || 0;
+      document.getElementById('dashBreakEven').innerText = `$${Number(beUsd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
+      const marginPct = sellUsd > 0 ? (((sellUsd - beUsd) / sellUsd) * 100) : 0;
+      document.getElementById('dashSafetyMargin').innerText = `Forecasted Target: $${Number(sellUsd).toLocaleString(undefined, {maximumFractionDigits: 0})} (${marginPct.toFixed(1)}% safety margin)`;
 
       if (rec.classification === 'GREEN') {
         hero.className = 'bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-emerald-500 bg-emerald-50/20';
@@ -1560,9 +1867,16 @@
         badge.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-amber-600 text-white';
         icon.className = 'w-14 h-14 rounded-full flex items-center justify-center text-white bg-amber-600 text-2xl shadow';
         icon.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+      } else {
+        hero.className = 'bg-white border rounded-xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4 border-rose-500 bg-rose-50/20';
+        badge.className = 'px-2.5 py-1 rounded text-xs font-extrabold uppercase bg-rose-600 text-white';
+        icon.className = 'w-14 h-14 rounded-full flex items-center justify-center text-white bg-rose-600 text-2xl shadow';
+        icon.innerHTML = '<i class="fa-solid fa-circle-xmark"></i>';
       }
 
-      // KPI Numbers
+      const contRatePct = ((appData.parameters && appData.parameters.contingency_rate != null ? appData.parameters.contingency_rate : 0.10) * 100).toFixed(0);
+      document.getElementById('dashContingencyLabel').innerText = `${contRatePct}% Contingency Reserve:`;
+
       document.getElementById('dashBudgetGHS').innerText = `GHS ${Number(f.costs.total_construction_budget_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
       document.getElementById('dashBudgetUSD').innerText = `$${Number(f.costs.total_construction_budget_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
       document.getElementById('dashContingencyVal').innerText = `GHS ${Number(f.costs.contingency_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
@@ -1576,12 +1890,34 @@
       document.getElementById('dashRoiVal').innerText = `${(f.revenue_profitability.roi * 100).toFixed(1)}%`;
       document.getElementById('dashRoeVal').innerText = `${(f.revenue_profitability.roe * 100).toFixed(1)}%`;
 
+      const s = appData.schedule;
+      if (s && s.evm) {
+        document.getElementById('dashProgressPct').innerText = `${Number(s.evm.overall_completion_pct || 0).toFixed(1)}% Complete`;
+        document.getElementById('dashDaysRemaining').innerText = s.programme_duration_days > 0 ? `${s.programme_duration_days} Days Programme` : 'No schedule tasks saved';
+        document.getElementById('dashCpiVal').innerText = Number(s.evm.cost_performance_index || 1).toFixed(2);
+        document.getElementById('dashSpiVal').innerText = Number(s.evm.schedule_performance_index || 1).toFixed(2);
+      } else {
+        document.getElementById('dashProgressPct').innerText = '—';
+        document.getElementById('dashDaysRemaining').innerText = '—';
+      }
+
+      const gfaM2 = Number(f.summary.gross_floor_area_m2 || 0);
+      const gfaSqft = Number(f.summary.gross_floor_area_sqft || 0);
+      document.getElementById('dashGfa').innerText = `${gfaM2.toLocaleString(undefined, {maximumFractionDigits: 1})} m² (${gfaSqft.toLocaleString(undefined, {maximumFractionDigits: 0})} sqft)`;
       document.getElementById('dashCostM2').innerText = `GHS ${Number(f.costs.cost_per_m2_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})} / m² ($${Number(f.costs.cost_per_m2_usd).toFixed(0)}/m²)`;
       document.getElementById('dashCostSqft').innerText = `GHS ${Number(f.costs.cost_per_sqft_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})} / sqft ($${Number(f.costs.cost_per_sqft_usd).toFixed(0)}/sqft)`;
+
+      const boq = appData.boq;
+      const totalCommitted = (boq && Array.isArray(boq.items)) ? boq.items.reduce((acc, it) => acc + Number(it.actual_expenditure_ghs || 0), 0) : 0;
+      const budgetTotal = Number(f.costs.total_construction_budget_ghs || 0);
+      const uncommitted = Math.max(0, budgetTotal - totalCommitted);
+      const pctCommitted = budgetTotal > 0 ? ((totalCommitted / budgetTotal) * 100).toFixed(1) : '0.0';
+      document.getElementById('dashCommittedSpend').innerText = `GHS ${totalCommitted.toLocaleString(undefined, {maximumFractionDigits: 0})} (${pctCommitted}%)`;
+      document.getElementById('dashUncommittedBudget').innerText = `GHS ${uncommitted.toLocaleString(undefined, {maximumFractionDigits: 0})}`;
+
       document.getElementById('dashIrrVal').innerText = f.revenue_profitability.project_irr ? `${(f.revenue_profitability.project_irr * 100).toFixed(1)}%` : 'N/A';
       document.getElementById('dashEqIrrVal').innerText = f.revenue_profitability.equity_irr ? `${(f.revenue_profitability.equity_irr * 100).toFixed(1)}%` : 'N/A';
 
-      // Unverified flags
       if (f.flags && f.flags.length > 0) {
         document.getElementById('unverifiedWarningBanner').classList.remove('hidden');
         document.getElementById('unverifiedBannerText').innerText = f.flags.map(x => x.message).join(' ');
@@ -1589,26 +1925,26 @@
         document.getElementById('unverifiedWarningBanner').classList.add('hidden');
       }
 
-      // Render Cost Breakdown Chart
       renderCostChart(f.costs);
     }
 
     function renderCostChart(costs) {
       const ctx = document.getElementById('chartCostBreakdown').getContext('2d');
       if (chartCostInstance) chartCostInstance.destroy();
+      const landLabel = costs.land_acquisition_cost_ghs === null ? 'Land Cost (Missing)' : 'Land Cost';
       chartCostInstance = new Chart(ctx, {
         type: 'bar',
         data: {
-          labels: ['Direct Construction', '10% Contingency', 'Land Cost', 'Financing Cost', 'Prof. & Permits', 'Sales & Legal'],
+          labels: ['Direct Construction', 'Contingency', landLabel, 'Financing Cost', 'Prof. & Permits', 'Sales & Legal'],
           datasets: [{
             label: 'Cost (GHS)',
             data: [
-              costs.direct_construction_cost_ghs,
-              costs.contingency_ghs,
-              costs.land_acquisition_cost_ghs,
-              costs.total_financing_cost_ghs,
-              costs.professional_fees_ghs + costs.statutory_permits_ghs,
-              costs.sales_commission_ghs + costs.legal_and_closing_ghs
+              costs.direct_construction_cost_ghs || 0,
+              costs.contingency_ghs || 0,
+              costs.land_acquisition_cost_ghs || 0,
+              costs.total_financing_cost_ghs || 0,
+              (costs.professional_fees_ghs || 0) + (costs.statutory_permits_ghs || 0),
+              (costs.sales_commission_ghs || 0) + (costs.legal_and_closing_ghs || 0)
             ],
             backgroundColor: ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'],
             borderRadius: 6
@@ -1617,14 +1953,10 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false }
-          },
+          plugins: { legend: { display: false } },
           scales: {
             y: {
-              ticks: {
-                callback: function(v) { return 'GHS ' + (v/1000) + 'k'; }
-              }
+              ticks: { callback: function(v) { return 'GHS ' + Math.round(v / 1000) + 'k'; } }
             }
           }
         }
@@ -1635,6 +1967,23 @@
       const fileSel = document.getElementById('selDrawingFile');
       if (!fileSel) return;
       fileSel.innerHTML = '';
+
+      if (!appData.drawingsList || appData.drawingsList.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.innerText = 'No drawings uploaded';
+        fileSel.appendChild(opt);
+        activeDrawingFile = null;
+        activeDrawingPage = 1;
+        populatePageDropdown();
+        return;
+      }
+
+      if (!activeDrawingFile || !appData.drawingsList.some(d => d.file_name === activeDrawingFile)) {
+        activeDrawingFile = appData.drawingsList[0].file_name;
+        activeDrawingPage = 1;
+      }
+
       appData.drawingsList.forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.file_name;
@@ -1649,28 +1998,27 @@
       const pageSel = document.getElementById('selDrawingPage');
       if (!pageSel) return;
       pageSel.innerHTML = '';
+      if (!activeDrawingFile) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.innerText = '—';
+        pageSel.appendChild(opt);
+        return;
+      }
       const curDoc = appData.drawingsList.find(d => d.file_name === activeDrawingFile);
       const totalPages = curDoc ? curDoc.total_pages : 1;
+      if (activeDrawingPage > totalPages) activeDrawingPage = 1;
       for (let p = 1; p <= totalPages; p++) {
         const opt = document.createElement('option');
         opt.value = p;
-        let label = `Page / Sheet ${p}`;
-        if (activeDrawingFile.includes('Architectural')) {
-          if (p === 2) label = 'Page 2: Block & Site Plan';
-          if (p === 3) label = 'Page 3: Ground Floor Plan';
-          if (p === 4) label = 'Page 4: First Floor Plan';
-          if (p === 5) label = 'Page 5: Roof Plan';
-          if (p === 6) label = 'Page 6: Section A-A';
-          if (p === 12) label = 'Page 12: Septic & Soakaway';
-          if (p === 13) label = 'Page 13: Fence Wall';
-        }
-        opt.innerText = label;
+        opt.innerText = `Page / Sheet ${p}`;
         if (p === activeDrawingPage) opt.selected = true;
         pageSel.appendChild(opt);
       }
     }
 
     async function onDrawingFileChanged(filename) {
+      if (!filename) return;
       activeDrawingFile = filename;
       activeDrawingPage = 1;
       populatePageDropdown();
@@ -1678,7 +2026,8 @@
     }
 
     async function onDrawingPageChanged(pageNum) {
-      activeDrawingPage = parseInt(pageNum);
+      if (!pageNum) return;
+      activeDrawingPage = parseInt(pageNum, 10);
       await fetchDrawingAnalysis();
     }
 
@@ -1688,28 +2037,51 @@
     }
 
     async function fetchDrawingAnalysis() {
+      const emptyBox = document.getElementById('drawingEmptyState');
+      const canvasBox = document.getElementById('drawingCanvasContainer');
+      const imgEl = document.getElementById('drawingImage');
+
+      if (!activeDrawingFile) {
+        appData.drawings = null;
+        if (emptyBox) emptyBox.classList.remove('hidden');
+        if (canvasBox) canvasBox.classList.add('hidden');
+        if (imgEl) {
+          imgEl.src = '';
+          imgEl.classList.add('hidden');
+        }
+        document.getElementById('takeoffGfaDisplay').innerText = '—';
+        document.getElementById('takeoffNetDisplay').innerText = '—';
+        document.getElementById('takeoffExtWallDisplay').innerText = '—';
+        document.getElementById('drawingSvgOverlay').innerHTML = '';
+        document.getElementById('tblMeasurementsBody').innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-500">No drawing selected or registered for this project.</td></tr>';
+        return;
+      }
+
+      if (emptyBox) emptyBox.classList.add('hidden');
+      if (canvasBox) canvasBox.classList.remove('hidden');
+
       try {
-        const res = await fetch(`/api/project/drawings/analyze?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&scale=${encodeURIComponent(activeDrawingScale)}`).then(r => r.json());
+        const res = await apiFetchJson(withProject(`/api/project/drawings/analyze?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&scale=${encodeURIComponent(activeDrawingScale)}`));
         appData.drawings = res;
-        
-        // Update Plan Image
-        const imgEl = document.getElementById('drawingImage');
-        imgEl.src = `/api/project/drawings/render-file?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&t=${Date.now()}`;
-        
-        // Update summary badges
-        document.getElementById('takeoffGfaDisplay').innerText = res.gross_floor_area_m2.toFixed(1);
-        document.getElementById('takeoffNetDisplay').innerText = res.net_usable_floor_area_m2.toFixed(1);
-        document.getElementById('takeoffExtWallDisplay').innerText = res.external_wall_length_m.toFixed(1);
+
+        imgEl.classList.remove('hidden');
+        imgEl.src = withProject(`/api/project/drawings/render-file?filename=${encodeURIComponent(activeDrawingFile)}&page=${activeDrawingPage}&t=${Date.now()}`);
+
+        document.getElementById('takeoffGfaDisplay').innerText = Number(res.gross_floor_area_m2 || 0).toFixed(1);
+        document.getElementById('takeoffNetDisplay').innerText = Number(res.net_usable_floor_area_m2 || 0).toFixed(1);
+        document.getElementById('takeoffExtWallDisplay').innerText = Number(res.external_wall_length_m || 0).toFixed(1);
 
         renderDrawings();
       } catch (err) {
         console.error('Failed to analyze drawing:', err);
+        appData.drawings = null;
+        document.getElementById('tblMeasurementsBody').innerHTML = `<tr><td colspan="10" class="py-6 text-center text-rose-700">Failed to load drawing analysis: ${err.message}</td></tr>`;
       }
     }
 
     async function handleFileUpload(event) {
       const file = event.target.files[0];
-      if (!file) return;
+      if (!file || !activeProjectId) return;
 
       const banner = document.getElementById('drawingStatusBanner');
       const bannerText = document.getElementById('drawingStatusText');
@@ -1720,29 +2092,24 @@
       formData.append('file', file);
 
       try {
-        const res = await fetch('/api/project/drawings/upload', {
+        const res = await apiFetchJson(withProject('/api/project/drawings/upload'), {
           method: 'POST',
           body: formData
-        }).then(r => r.json());
+        });
 
-        if (res.status === 'SUCCESS') {
-          bannerText.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> ${res.message}`;
-          // Refresh drawing list
-          appData.drawingsList = await fetch('/api/project/drawings/list').then(r => r.json());
-          activeDrawingFile = res.drawing.file_name;
-          activeDrawingPage = 1;
-          populateDrawingDropdowns();
-          await fetchDrawingAnalysis();
-        } else {
-          bannerText.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-600 mr-1"></i> Upload failed: ${res.detail || 'Unknown error'}`;
-        }
+        bannerText.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> ${res.message}`;
+        appData.drawingsList = await apiFetchJson(withProject('/api/project/drawings/list'));
+        activeDrawingFile = res.drawing.file_name;
+        activeDrawingPage = 1;
+        populateDrawingDropdowns();
+        await fetchDrawingAnalysis();
       } catch (err) {
         bannerText.innerHTML = `<i class="fa-solid fa-circle-xmark text-rose-600 mr-1"></i> Upload error: ${err.message}`;
       }
     }
 
     async function syncTakeoffToBudget() {
-      if (!appData.drawings) return;
+      if (!appData.drawings || !activeProjectId) return;
       const gfa = appData.drawings.gross_floor_area_m2;
       const extWall = appData.drawings.external_wall_length_m;
 
@@ -1750,7 +2117,7 @@
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Syncing...`;
 
       try {
-        const res = await fetch('/api/project/drawings/sync', {
+        const res = await apiFetchJson(withProject('/api/project/drawings/sync'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
@@ -1759,14 +2126,13 @@
             filename: activeDrawingFile,
             notes: `Takeoff synchronized from ${activeDrawingFile} (Page ${activeDrawingPage}, Scale ${activeDrawingScale})`
           })
-        }).then(r => r.json());
+        });
 
         btn.innerHTML = `<i class="fa-solid fa-check mr-1"></i> Synced!`;
         setTimeout(() => {
           btn.innerHTML = `<i class="fa-solid fa-arrows-rotate mr-1"></i> Sync Takeoff to BOQ`;
         }, 2500);
 
-        // Reload project calculations
         await loadInitialData();
         const revTag = res.snapshot ? ` [Revision ${res.snapshot.revision_tag} Logged]` : '';
         alert(`Successfully synced ${gfa} m² GFA from plan to Project BOQ, Cash Flow & Financial Model!${revTag}`);
@@ -1786,8 +2152,12 @@
       const tbody = document.getElementById('tblMeasurementsBody');
       tbody.innerHTML = '';
 
-      d.measurements.forEach((m, idx) => {
-        // Add to SVG if polygon exists
+      if (!d.measurements || d.measurements.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-500">No verified annotations extracted on this sheet yet. Click "Add Dimension" to record verified measurements.</td></tr>';
+        return;
+      }
+
+      d.measurements.forEach((m) => {
         if (m.polygon_coords && m.polygon_coords.length >= 3) {
           const ptsStr = m.polygon_coords.map(pt => `${pt[0]},${pt[1]}`).join(' ');
           const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
@@ -1802,10 +2172,8 @@
           svg.appendChild(poly);
         }
 
-        // Add to Table
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-slate-50 transition cursor-pointer';
-
         const ragClass = m.rag_status === 'GREEN' ? 'rag-green' : (m.rag_status === 'AMBER' ? 'rag-amber' : 'rag-red');
         tr.innerHTML = `
           <td class="py-2 px-3 font-mono text-slate-700 font-bold" onclick="openDimModalById('${m.annotation_id}')">${m.annotation_id}</td>
@@ -1828,6 +2196,7 @@
     }
 
     function openDimModalById(id) {
+      if (!appData.drawings) return;
       const m = appData.drawings.measurements.find(x => x.annotation_id === id);
       if (m) openDimModal(m);
     }
@@ -1847,6 +2216,10 @@
     }
 
     function openAddMeasurementModal() {
+      if (!activeDrawingFile) {
+        alert('Upload a drawing first before adding annotations.');
+        return;
+      }
       const nextNum = appData.drawings ? (appData.drawings.measurements.length + 1) : 1;
       document.getElementById('modalTitle').innerText = 'Add New Measurement / Room Takeoff';
       document.getElementById('inpModalId').value = `RM-${activeDrawingPage.toString().padStart(2, '0')}-${nextNum.toString().padStart(2, '0')}`;
@@ -1878,12 +2251,11 @@
       };
 
       try {
-        const res = await fetch('/api/project/drawings/annotation', {
+        await apiFetchJson(withProject('/api/project/drawings/annotation'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload)
-        }).then(r => r.json());
-
+        });
         closeDimModal();
         await fetchDrawingAnalysis();
       } catch (err) {
@@ -1895,14 +2267,52 @@
       document.getElementById('dimModal').classList.add('hidden');
     }
 
+    async function generateProjectBoq() {
+      if (!activeProjectId) return;
+      try {
+        await apiFetchJson(withProject('/api/project/boq/generate'), { method: 'POST' });
+        await loadInitialData();
+      } catch (err) {
+        alert('Failed to generate BOQ: ' + err.message);
+      }
+    }
+
     function renderBOQ() {
       const b = appData.boq;
       if (!b) return;
 
-      document.getElementById('boqReconciledGrandTotal').innerText = `GHS ${Number(b.grand_total_essential_ghs).toLocaleString()} ($${Number(b.grand_total_essential_usd).toLocaleString()} USD)`;
-
+      const emptyEl = document.getElementById('boqEmptyState');
+      const badgeEl = document.getElementById('boqReconcileBadge');
+      const noteEl = document.getElementById('boqReconcileNote');
       const tbody = document.getElementById('tblBoqBody');
       tbody.innerHTML = '';
+
+      if (b.is_empty || !b.items || b.items.length === 0) {
+        document.getElementById('boqReconciledGrandTotal').innerText = 'GHS 0 ($0 USD)';
+        if (badgeEl) {
+          badgeEl.className = 'px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold';
+          badgeEl.innerText = 'EMPTY (NO BOQ SAVED)';
+        }
+        if (noteEl) noteEl.innerText = 'No persisted BOQ lines for this project';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        tbody.innerHTML = '<tr><td colspan="19" class="py-6 text-center text-slate-500">No BOQ line items persisted for this project.</td></tr>';
+        return;
+      }
+
+      if (emptyEl) emptyEl.classList.add('hidden');
+      const rec = b.reconciliation_check || {};
+      const varianceGhs = Number(rec.reconciliation_variance_ghs || 0);
+      if (badgeEl) {
+        badgeEl.className = rec.is_reconciled
+          ? 'px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold'
+          : 'px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold';
+        badgeEl.innerText = rec.is_reconciled
+          ? `100% RECONCILED (Variance: GHS ${varianceGhs.toFixed(2)})`
+          : `VARIANCE DETECTED (GHS ${varianceGhs.toFixed(2)})`;
+      }
+      if (noteEl) noteEl.innerText = 'Contingency isolated from committed spend';
+
+      document.getElementById('boqReconciledGrandTotal').innerText = `GHS ${Number(b.grand_total_essential_ghs).toLocaleString()} ($${Number(b.grand_total_essential_usd).toLocaleString()} USD)`;
 
       b.items.forEach(it => {
         const tr = document.createElement('tr');
@@ -1917,19 +2327,19 @@
           <td class="py-2 px-4 font-semibold text-slate-900">${it.work_description}</td>
           <td class="py-2 px-3 text-slate-500">${it.material_specification}</td>
           <td class="py-2 px-2 text-center text-slate-600">${it.unit}</td>
-          <td class="py-2 px-2 text-right font-mono">${it.quantity.toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono">${it.material_unit_cost.toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono">${it.labour_unit_cost.toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono">${it.equipment_unit_cost.toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono">${it.transportation_cost.toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono font-bold text-slate-800">${it.total_unit_rate.toLocaleString()}</td>
-          <td class="py-2 px-3 text-right font-mono font-bold text-blue-800">GHS ${it.total_cost_ghs.toLocaleString()}</td>
-          <td class="py-2 px-3 text-right font-mono text-slate-600">$${it.total_cost_usd.toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${Number(it.quantity).toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${Number(it.material_unit_cost).toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${Number(it.labour_unit_cost).toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${Number(it.equipment_unit_cost).toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono">${Number(it.transportation_cost).toLocaleString()}</td>
+          <td class="py-2 px-2 text-right font-mono font-bold text-slate-800">${Number(it.total_unit_rate).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-blue-800">GHS ${Number(it.total_cost_ghs).toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono text-slate-600">$${Number(it.total_cost_usd).toLocaleString()}</td>
           <td class="py-2 px-3 text-slate-600">${it.supplier}</td>
           <td class="py-2 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${confClass}">${it.measurement_confidence}</span></td>
           <td class="py-2 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${statColor}">${it.procurement_status}</span></td>
-          <td class="py-2 px-2 text-right font-mono text-slate-700">${it.actual_expenditure_ghs > 0 ? it.actual_expenditure_ghs.toLocaleString() : '-'}</td>
-          <td class="py-2 px-2 text-right font-mono ${it.cost_variance_ghs > 0 ? 'text-rose-600' : 'text-emerald-600'}">${it.cost_variance_ghs !== 0 ? it.cost_variance_ghs.toLocaleString() : '-'}</td>
+          <td class="py-2 px-2 text-right font-mono text-slate-700">${it.actual_expenditure_ghs > 0 ? Number(it.actual_expenditure_ghs).toLocaleString() : '-'}</td>
+          <td class="py-2 px-2 text-right font-mono ${it.cost_variance_ghs > 0 ? 'text-rose-600' : 'text-emerald-600'}">${it.cost_variance_ghs !== 0 ? Number(it.cost_variance_ghs).toLocaleString() : '-'}</td>
           <td class="py-2 px-3 text-slate-500 truncate max-w-xs">${it.remarks}</td>
         `;
         tbody.appendChild(tr);
@@ -1949,32 +2359,52 @@
       const s = appData.schedule;
       if (!s) return;
 
-      document.getElementById('schedDailyDelayCost').innerText = `GHS ${s.delay_cost_impact.daily_total_delay_cost_ghs.toLocaleString()} / day ($${s.delay_cost_impact.daily_total_delay_cost_usd} USD/day)`;
+      const titleEl = document.getElementById('schedHeaderTitle');
+      const subEl = document.getElementById('schedHeaderSubtitle');
+      if (titleEl) {
+        const months = (appData.parameters && appData.parameters.construction_duration_months) || 0;
+        titleEl.innerText = months > 0 ? `${months}-Month Construction Programme & Critical Path` : 'Construction Programme & Critical Path';
+      }
+      if (subEl) {
+        const loc = (appData.parameters && appData.parameters.location) || '';
+        subEl.innerText = (s.programme_start && s.programme_completion)
+          ? `${s.programme_start} to ${s.programme_completion} • ${loc}`
+          : `No schedule tasks recorded yet for ${s.project_name || 'this project'}`;
+      }
 
-      // Milestones Roadmap
+      document.getElementById('schedDailyDelayCost').innerText = `GHS ${Number(s.delay_cost_impact.daily_total_delay_cost_ghs).toLocaleString()} / day ($${s.delay_cost_impact.daily_total_delay_cost_usd} USD/day)`;
+
       const mContainer = document.getElementById('milestonesContainer');
       mContainer.innerHTML = '';
-      s.milestones.forEach(m => {
-        const card = document.createElement('div');
-        const color = m.status === 'COMPLETED' ? 'border-emerald-500 bg-emerald-50/50' : (m.status === 'ON_TRACK' ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-slate-50');
-        const tag = m.status === 'COMPLETED' ? 'bg-emerald-600 text-white' : (m.status === 'ON_TRACK' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700');
-        card.className = `border rounded-lg p-3 text-xs flex flex-col justify-between ${color}`;
-        card.innerHTML = `
-          <div>
-            <span class="text-[10px] font-mono font-bold text-slate-500">${m.date}</span>
-            <div class="font-bold text-slate-800 mt-1">${m.title}</div>
-          </div>
-          <div class="mt-2 flex justify-between items-center">
-            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${tag}">${m.status}</span>
-            <span class="text-[10px] text-rose-600 font-bold">Critical</span>
-          </div>
-        `;
-        mContainer.appendChild(card);
-      });
+      if (!s.milestones || s.milestones.length === 0) {
+        mContainer.innerHTML = '<div class="sm:col-span-2 lg:col-span-4 border border-dashed rounded-lg p-4 text-xs text-slate-500 text-center">No milestones saved for this project.</div>';
+      } else {
+        s.milestones.forEach(m => {
+          const card = document.createElement('div');
+          const color = m.status === 'COMPLETED' ? 'border-emerald-500 bg-emerald-50/50' : (m.status === 'ON_TRACK' ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-slate-50');
+          const tag = m.status === 'COMPLETED' ? 'bg-emerald-600 text-white' : (m.status === 'ON_TRACK' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700');
+          card.className = `border rounded-lg p-3 text-xs flex flex-col justify-between ${color}`;
+          card.innerHTML = `
+            <div>
+              <span class="text-[10px] font-mono font-bold text-slate-500">${m.date}</span>
+              <div class="font-bold text-slate-800 mt-1">${m.title}</div>
+            </div>
+            <div class="mt-2 flex justify-between items-center">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${tag}">${m.status}</span>
+              <span class="text-[10px] text-rose-600 font-bold">Critical</span>
+            </div>
+          `;
+          mContainer.appendChild(card);
+        });
+      }
 
-      // WBS Table
       const tbody = document.getElementById('tblScheduleBody');
       tbody.innerHTML = '';
+      if (!s.tasks || s.tasks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-500">No construction schedule tasks persisted for this project.</td></tr>';
+        return;
+      }
+
       s.tasks.forEach(t => {
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-slate-50 transition';
@@ -1985,8 +2415,8 @@
           <td class="py-2.5 px-3 font-mono text-slate-500">${t.start_date} &rarr; ${t.end_date}</td>
           <td class="py-2.5 px-2 text-center font-bold">${t.duration_days}</td>
           <td class="py-2.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${t.is_critical_path ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-600'}">${t.is_critical_path ? 'YES' : 'NO'}</span></td>
-          <td class="py-2.5 px-3 text-right font-mono">GHS ${t.planned_value_ghs.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right font-mono">GHS ${t.earned_value_ghs.toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono">GHS ${Number(t.planned_value_ghs).toLocaleString()}</td>
+          <td class="py-2.5 px-3 text-right font-mono">GHS ${Number(t.earned_value_ghs).toLocaleString()}</td>
           <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded font-bold text-[10px] ${t.progress_pct === 100 ? 'bg-emerald-100 text-emerald-800' : (t.progress_pct > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600')}">${t.progress_pct}%</span></td>
           <td class="py-2.5 px-3 text-slate-500 truncate max-w-xs">${t.inspection_checkpoint}</td>
         `;
@@ -1998,98 +2428,114 @@
       const pr = appData.procurement;
       if (!pr) return;
 
-      // Alerts
       const aContainer = document.getElementById('procurementAlertsContainer');
       aContainer.innerHTML = '';
-      pr.alerts.forEach(a => {
-        const div = document.createElement('div');
-        const color = a.severity === 'WARNING' ? 'bg-amber-50 border-amber-300 text-amber-800' : (a.severity === 'CRITICAL' ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-blue-50 border-blue-300 text-blue-800');
-        const icon = a.severity === 'WARNING' ? 'fa-triangle-exclamation text-amber-600' : 'fa-circle-info text-blue-600';
-        div.className = `border-l-4 rounded-r-lg p-3 text-xs flex items-center justify-between ${color}`;
-        div.innerHTML = `
-          <div class="flex items-center space-x-2">
-            <i class="fa-solid ${icon}"></i>
-            <span class="font-semibold">${a.message}</span>
-          </div>
-          <span class="text-[10px] opacity-75 font-mono">${a.created_at}</span>
-        `;
-        aContainer.appendChild(div);
-      });
+      if (!pr.alerts || pr.alerts.length === 0) {
+        aContainer.innerHTML = '<div class="border border-slate-200 bg-slate-50 rounded-lg p-3 text-xs text-slate-500">No active procurement or stock alerts for this project.</div>';
+      } else {
+        pr.alerts.forEach(a => {
+          const div = document.createElement('div');
+          const color = a.severity === 'WARNING' ? 'bg-amber-50 border-amber-300 text-amber-800' : (a.severity === 'CRITICAL' ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-blue-50 border-blue-300 text-blue-800');
+          const icon = a.severity === 'WARNING' ? 'fa-triangle-exclamation text-amber-600' : 'fa-circle-info text-blue-600';
+          div.className = `border-l-4 rounded-r-lg p-3 text-xs flex items-center justify-between ${color}`;
+          div.innerHTML = `
+            <div class="flex items-center space-x-2">
+              <i class="fa-solid ${icon}"></i>
+              <span class="font-semibold">${a.message}</span>
+            </div>
+            <span class="text-[10px] opacity-75 font-mono">${a.created_at}</span>
+          `;
+          aContainer.appendChild(div);
+        });
+      }
 
-      // 3-Way RFQ Comparisons
       const rContainer = document.getElementById('rfqContainer');
       rContainer.innerHTML = '';
-      pr.rfqs.forEach(rfq => {
-        const card = document.createElement('div');
-        card.className = 'border border-slate-200 rounded-xl p-4 bg-white shadow-sm flex flex-col justify-between text-xs';
-        let suppliersHtml = '';
-        rfq.suppliers.forEach(s => {
-          suppliersHtml += `
-            <div class="border-b py-1.5 last:border-b-0">
-              <div class="flex justify-between font-semibold"><span>${s.name}</span><span class="text-blue-700">GHS ${s.total_ghs.toLocaleString()}</span></div>
-              <div class="flex justify-between text-[11px] text-slate-500"><span>Lead time: ${s.lead_time_days} days</span><span>Rating: ${s.quality_rating}</span></div>
+      if (!pr.rfqs || pr.rfqs.length === 0) {
+        rContainer.innerHTML = '<div class="lg:col-span-3 border border-dashed rounded-xl p-6 text-center text-xs text-slate-500">No RFQ comparisons persisted for this project.</div>';
+      } else {
+        pr.rfqs.forEach(rfq => {
+          const card = document.createElement('div');
+          card.className = 'border border-slate-200 rounded-xl p-4 bg-white shadow-sm flex flex-col justify-between text-xs';
+          let suppliersHtml = '';
+          (rfq.suppliers || []).forEach(s => {
+            suppliersHtml += `
+              <div class="border-b py-1.5 last:border-b-0">
+                <div class="flex justify-between font-semibold"><span>${s.name}</span><span class="text-blue-700">GHS ${Number(s.total_ghs).toLocaleString()}</span></div>
+                <div class="flex justify-between text-[11px] text-slate-500"><span>Lead time: ${s.lead_time_days} days</span><span>Rating: ${s.quality_rating}</span></div>
+              </div>
+            `;
+          });
+          card.innerHTML = `
+            <div>
+              <div class="flex justify-between items-center mb-2">
+                <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">${rfq.material_category}</span>
+                <span class="font-bold text-emerald-600">Saved GHS ${Number(rfq.savings_ghs).toLocaleString()}</span>
+              </div>
+              <h4 class="font-bold text-slate-900 text-sm mb-2">${rfq.item_description}</h4>
+              <div class="space-y-1 mb-3">${suppliersHtml}</div>
+            </div>
+            <div class="pt-2 border-t mt-2 flex justify-between items-center text-[11px]">
+              <span class="text-slate-500">Rec: <b class="text-slate-800">${rfq.recommended_supplier}</b></span>
+              <span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">${rfq.status}</span>
             </div>
           `;
+          rContainer.appendChild(card);
         });
-        card.innerHTML = `
-          <div>
-            <div class="flex justify-between items-center mb-2">
-              <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px]">${rfq.material_category}</span>
-              <span class="font-bold text-emerald-600">Saved GHS ${rfq.savings_ghs.toLocaleString()}</span>
-            </div>
-            <h4 class="font-bold text-slate-900 text-sm mb-2">${rfq.item_description}</h4>
-            <div class="space-y-1 mb-3">${suppliersHtml}</div>
-          </div>
-          <div class="pt-2 border-t mt-2 flex justify-between items-center text-[11px]">
-            <span class="text-slate-500">Rec: <b class="text-slate-800">${rfq.recommended_supplier}</b></span>
-            <span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">${rfq.status}</span>
-          </div>
-        `;
-        rContainer.appendChild(card);
-      });
+      }
 
-      // Inventory Table
       const tbody = document.getElementById('tblInventoryBody');
       tbody.innerHTML = '';
-      pr.inventory.forEach(inv => {
-        const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 transition';
-        const wasteColor = inv.wastage_status === 'NORMAL' ? 'text-emerald-700 font-bold' : (inv.wastage_status === 'ELEVATED' ? 'text-amber-700 font-bold' : 'text-rose-700 font-bold');
-        const reorderBadge = inv.reorder_alert ? '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">REORDER NOW</span>' : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium text-[10px]">OK</span>';
+      if (!pr.inventory || pr.inventory.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-500">No site inventory balances or goods-received notes recorded for this project.</td></tr>';
+      } else {
+        pr.inventory.forEach(inv => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50 transition';
+          const wasteColor = inv.wastage_status === 'NORMAL' ? 'text-emerald-700 font-bold' : (inv.wastage_status === 'ELEVATED' ? 'text-amber-700 font-bold' : 'text-rose-700 font-bold');
+          const reorderBadge = inv.reorder_alert ? '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">REORDER NOW</span>' : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium text-[10px]">OK</span>';
 
-        tr.innerHTML = `
-          <td class="py-2.5 px-3 font-mono font-bold text-slate-700">${inv.item_code}</td>
-          <td class="py-2.5 px-4 font-semibold text-slate-900">${inv.material_name}</td>
-          <td class="py-2.5 px-2 text-center text-slate-500">${inv.unit}</td>
-          <td class="py-2.5 px-3 text-right font-mono">${inv.total_received.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right font-mono">${inv.expected_consumption.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-800">${inv.actual_consumption.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">${inv.remaining_stock.toLocaleString()}</td>
-          <td class="py-2.5 px-3 text-right font-mono text-slate-500">${inv.reorder_level.toLocaleString()}</td>
-          <td class="py-2.5 px-2 text-center font-mono ${wasteColor}">${inv.wastage_percentage.toFixed(2)}%</td>
-          <td class="py-2.5 px-2 text-center">${reorderBadge}</td>
-        `;
-        tbody.appendChild(tr);
-      });
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 font-mono font-bold text-slate-700">${inv.item_code}</td>
+            <td class="py-2.5 px-4 font-semibold text-slate-900">${inv.material_name}</td>
+            <td class="py-2.5 px-2 text-center text-slate-500">${inv.unit}</td>
+            <td class="py-2.5 px-3 text-right font-mono">${Number(inv.total_received).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-mono">${Number(inv.expected_consumption).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-800">${Number(inv.actual_consumption).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">${Number(inv.remaining_stock).toLocaleString()}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-500">${Number(inv.reorder_level).toLocaleString()}</td>
+            <td class="py-2.5 px-2 text-center font-mono ${wasteColor}">${Number(inv.wastage_percentage).toFixed(2)}%</td>
+            <td class="py-2.5 px-2 text-center">${reorderBadge}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
 
-      // China Sourcing Comparative Table & Summary
       if (pr.china_sourcing) {
         const cs = pr.china_sourcing;
-        const sum = cs.summary;
-        const sumLocG = document.getElementById('chinaSumLocalGhs');
-        if (sumLocG) sumLocG.innerText = `GHS ${Number(sum.total_local_procurement_ghs).toLocaleString()}`;
-        const sumLocU = document.getElementById('chinaSumLocalUsd');
-        if (sumLocU) sumLocU.innerText = `$${Number(sum.total_local_procurement_usd).toLocaleString()} USD`;
-        const sumLandG = document.getElementById('chinaSumLandedGhs');
-        if (sumLandG) sumLandG.innerText = `GHS ${Number(sum.total_china_landed_ghs).toLocaleString()}`;
-        const sumLandU = document.getElementById('chinaSumLandedUsd');
-        if (sumLandU) sumLandU.innerText = `$${Number(sum.total_china_landed_usd).toLocaleString()} USD`;
-        const sumSavG = document.getElementById('chinaSumSavingsGhs');
-        if (sumSavG) sumSavG.innerText = `GHS ${Number(sum.net_procurement_savings_ghs).toLocaleString()}`;
-        const sumSavU = document.getElementById('chinaSumSavingsUsd');
-        if (sumSavU) sumSavU.innerText = `$${Number(sum.net_procurement_savings_usd).toLocaleString()} USD`;
-        const sumSavP = document.getElementById('chinaSumSavingsPct');
-        if (sumSavP) sumSavP.innerText = `${sum.average_savings_percentage}% Net`;
+        const sum = cs.summary || {};
+        document.getElementById('chinaSumLocalGhs').innerText = `GHS ${Number(sum.total_local_procurement_ghs || 0).toLocaleString()}`;
+        document.getElementById('chinaSumLocalUsd').innerText = `$${Number(sum.total_local_procurement_usd || 0).toLocaleString()} USD`;
+        document.getElementById('chinaSumLandedGhs').innerText = `GHS ${Number(sum.total_china_landed_ghs || 0).toLocaleString()}`;
+        document.getElementById('chinaSumLandedUsd').innerText = `$${Number(sum.total_china_landed_usd || 0).toLocaleString()} USD`;
+        document.getElementById('chinaSumSavingsGhs').innerText = `GHS ${Number(sum.net_procurement_savings_ghs || 0).toLocaleString()}`;
+        document.getElementById('chinaSumSavingsUsd').innerText = `$${Number(sum.net_procurement_savings_usd || 0).toLocaleString()} USD`;
+        document.getElementById('chinaSumSavingsPct').innerText = `${Number(sum.average_savings_percentage || 0)}% Net`;
+        document.getElementById('chinaSumTransitNote').innerText = sum.average_lead_time_days ? `${sum.average_lead_time_days}-Day Avg. Ocean Transit` : 'No active packages';
+
+        const logisticsEl = document.getElementById('chinaLogisticsNotice');
+        if (logisticsEl) {
+          logisticsEl.innerText = cs.packages && cs.packages.length > 0
+            ? `${cs.provenance_note} ${sum.shipping_container_recommendation || ''} Recommended window: ${sum.recommended_order_deadline || 'Per schedule'}.`
+            : 'No China import sourcing packages recorded for this project yet.';
+        }
+
+        const savBadge = document.getElementById('settingsChinaSavingBadge');
+        if (savBadge) {
+          savBadge.innerText = cs.packages && cs.packages.length > 0
+            ? `${Number(sum.average_savings_percentage || 0)}% (GHS ${Number(sum.net_procurement_savings_ghs || 0).toLocaleString()})`
+            : 'No packages saved';
+        }
 
         const isChinaActive = appData.parameters && appData.parameters.china_sourcing_enabled;
         const btn = document.getElementById('btnToggleChinaProc');
@@ -2107,31 +2553,33 @@
         const csBody = document.getElementById('tblChinaSourcingBody');
         if (csBody) {
           csBody.innerHTML = '';
-          cs.packages.forEach(pkg => {
-            const tr = document.createElement('tr');
-            tr.className = 'hover:bg-slate-50 transition';
-            const totalDutyFreightGhs = pkg.customs_duty_ghs + pkg.port_clearing_ghs + pkg.local_haulage_ghs;
-            tr.innerHTML = `
-              <td class="py-2.5 px-3">
-                <span class="font-bold text-slate-900 block">${pkg.package_name}</span>
-                <span class="text-[10px] text-slate-500">${pkg.quantity}</span>
-              </td>
-              <td class="py-2.5 px-3">
-                <span class="font-semibold text-slate-700">${pkg.origin_hub}</span>
-              </td>
-              <td class="py-2.5 px-3 text-right font-mono text-slate-800">$${pkg.china_fob_usd.toLocaleString()}</td>
-              <td class="py-2.5 px-3 text-right font-mono text-slate-600">GHS ${Number(totalDutyFreightGhs).toLocaleString(undefined, {maximumFractionDigits: 0})}</td>
-              <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">GHS ${Number(pkg.china_landed_total_ghs).toLocaleString()}</td>
-              <td class="py-2.5 px-3 text-right font-mono text-slate-700">GHS ${Number(pkg.local_accra_total_ghs).toLocaleString()}</td>
-              <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">+GHS ${Number(pkg.savings_ghs).toLocaleString()}</td>
-              <td class="py-2.5 px-2 text-center font-bold text-emerald-700">${pkg.savings_pct}%</td>
-              <td class="py-2.5 px-3 text-[11px]">
-                <span class="font-semibold text-slate-800">${pkg.lead_time_days} days transit</span>
-                <span class="text-slate-500 block">${pkg.procurement_window}</span>
-              </td>
-            `;
-            csBody.appendChild(tr);
-          });
+          if (!cs.packages || cs.packages.length === 0) {
+            csBody.innerHTML = '<tr><td colspan="9" class="py-6 text-center text-slate-500">No China sourcing import quotes recorded for this project.</td></tr>';
+          } else {
+            cs.packages.forEach(pkg => {
+              const tr = document.createElement('tr');
+              tr.className = 'hover:bg-slate-50 transition';
+              const totalDutyFreightGhs = (pkg.customs_duty_ghs || 0) + (pkg.port_clearing_ghs || 0) + (pkg.local_haulage_ghs || 0);
+              tr.innerHTML = `
+                <td class="py-2.5 px-3">
+                  <span class="font-bold text-slate-900 block">${pkg.package_name}</span>
+                  <span class="text-[10px] text-slate-500">${pkg.quantity}</span>
+                </td>
+                <td class="py-2.5 px-3"><span class="font-semibold text-slate-700">${pkg.origin_hub}</span></td>
+                <td class="py-2.5 px-3 text-right font-mono text-slate-800">$${Number(pkg.china_fob_usd).toLocaleString()}</td>
+                <td class="py-2.5 px-3 text-right font-mono text-slate-600">GHS ${Number(totalDutyFreightGhs).toLocaleString(undefined, {maximumFractionDigits: 0})}</td>
+                <td class="py-2.5 px-3 text-right font-mono font-bold text-blue-700">GHS ${Number(pkg.china_landed_total_ghs).toLocaleString()}</td>
+                <td class="py-2.5 px-3 text-right font-mono text-slate-700">GHS ${Number(pkg.local_accra_total_ghs).toLocaleString()}</td>
+                <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">+GHS ${Number(pkg.savings_ghs).toLocaleString()}</td>
+                <td class="py-2.5 px-2 text-center font-bold text-emerald-700">${pkg.savings_pct}%</td>
+                <td class="py-2.5 px-3 text-[11px]">
+                  <span class="font-semibold text-slate-800">${pkg.lead_time_days} days transit</span>
+                  <span class="text-slate-500 block">${pkg.procurement_window}</span>
+                </td>
+              `;
+              csBody.appendChild(tr);
+            });
+          }
         }
       }
     }
@@ -2146,7 +2594,15 @@
       document.getElementById('finTotalInterest').innerText = `GHS ${Number(f.financing.total_interest_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
       document.getElementById('finOriginationFee').innerText = `GHS ${Number(f.financing.origination_fee_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
 
-      // Target Prices Grid
+      const totalCap = (f.financing.loan_principal_ghs || 0) + (f.financing.equity_required_ghs || 0);
+      const debtPct = totalCap > 0 ? ((f.financing.loan_principal_ghs / totalCap) * 100).toFixed(0) : '0';
+      const eqPct = totalCap > 0 ? ((f.financing.equity_required_ghs / totalCap) * 100).toFixed(0) : '0';
+      document.getElementById('finDebtRatioSub').innerText = `${debtPct}% Debt Ratio`;
+      document.getElementById('finEquityRatioSub').innerText = `${eqPct}% Equity Contribution`;
+      document.getElementById('finInterestTermSub').innerText = `${f.summary.duration_months} mo construction + ${f.summary.holding_period_months} mo holding`;
+      const feePct = ((appData.parameters && appData.parameters.loan_origination_fee_rate != null ? appData.parameters.loan_origination_fee_rate : 0.02) * 100).toFixed(1);
+      document.getElementById('finOriginationSub').innerText = `${feePct}% Facility Surcharge`;
+
       const tGrid = document.getElementById('targetPricesGrid');
       tGrid.innerHTML = '';
       f.revenue_profitability.target_selling_prices.forEach(tp => {
@@ -2160,7 +2616,6 @@
         tGrid.appendChild(card);
       });
 
-      // Monthly Cash Flow Table
       const tbody = document.getElementById('tblCashFlowBody');
       tbody.innerHTML = '';
       const cf = f.cash_flow;
@@ -2181,19 +2636,23 @@
     }
 
     async function changeFinancingStructure(structCode) {
-      await fetch('/api/project/parameters', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({financing_structure: structCode})
-      });
-      loadInitialData();
+      if (!activeProjectId) return;
+      try {
+        await apiFetchJson(withProject('/api/project/parameters'), {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({financing_structure: structCode})
+        });
+        await loadInitialData();
+      } catch (err) {
+        showGlobalError(`Failed to update financing structure: ${err.message}`);
+      }
     }
 
     function renderSensitivities() {
       const s = appData.sensitivities;
       if (!s) return;
 
-      // Selling Price vs Construction Cost Table
       const tbl = document.getElementById('tblSensitivityHeatmap');
       let html = '<thead class="bg-slate-100 font-bold text-slate-800"><tr><th class="py-2 px-3 text-left">Cost Multiplier \\ Price</th>';
       s.price_vs_cost_headers.forEach(h => html += `<th class="py-2 px-3">${h}</th>`);
@@ -2201,7 +2660,7 @@
 
       s.cost_multipliers_labels.forEach((lbl, rIdx) => {
         html += `<tr><td class="py-2.5 px-3 text-left font-semibold text-slate-800 bg-slate-50">${lbl}</td>`;
-        s.roi_matrix_pct[rIdx].forEach((roi, cIdx) => {
+        s.roi_matrix_pct[rIdx].forEach((roi) => {
           const color = roi >= 30 ? 'bg-emerald-100 text-emerald-900 font-bold' : (roi >= 15 ? 'bg-amber-100 text-amber-900 font-semibold' : 'bg-rose-100 text-rose-900 font-bold');
           html += `<td class="py-2 px-3 ${color}">${roi.toFixed(1)}%</td>`;
         });
@@ -2210,7 +2669,6 @@
       html += '</tbody>';
       tbl.innerHTML = html;
 
-      // Debt ROE Heatmap
       const tblDebt = document.getElementById('tblDebtRoeHeatmap');
       let debtHtml = '<thead class="bg-slate-100 font-bold text-slate-800"><tr><th class="py-2 px-3 text-left">Borrowing Rate \\ Debt %</th>';
       s.debt_ratio_headers.forEach(h => debtHtml += `<th class="py-2 px-3">${h}</th>`);
@@ -2218,7 +2676,7 @@
 
       s.interest_rate_labels.forEach((lbl, rIdx) => {
         debtHtml += `<tr><td class="py-2.5 px-3 text-left font-semibold text-slate-800 bg-slate-50">${lbl}</td>`;
-        s.debt_roe_matrix_pct[rIdx].forEach((roe, cIdx) => {
+        s.debt_roe_matrix_pct[rIdx].forEach((roe) => {
           const color = roe >= 100 ? 'bg-emerald-100 text-emerald-900 font-bold' : (roe >= 30 ? 'bg-blue-100 text-blue-900 font-semibold' : 'bg-slate-100 text-slate-800');
           debtHtml += `<td class="py-2 px-3 ${color}">${roe.toFixed(1)}%</td>`;
         });
@@ -2227,7 +2685,6 @@
       debtHtml += '</tbody>';
       tblDebt.innerHTML = debtHtml;
 
-      // FX Sensitivity Body
       const tbodyFx = document.getElementById('tblFxSensitivityBody');
       tbodyFx.innerHTML = '';
       s.fx_sensitivity.forEach(fx => {
@@ -2236,7 +2693,7 @@
         tr.innerHTML = `
           <td class="py-2 px-3 font-semibold text-slate-800">${fx.multiplier}</td>
           <td class="py-2 px-3 font-mono">1 USD = ${fx.fx_rate} GHS</td>
-          <td class="py-2 px-3 text-right font-mono font-bold text-emerald-700">$${fx.net_profit_usd.toLocaleString()}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-emerald-700">$${Number(fx.net_profit_usd).toLocaleString()}</td>
           <td class="py-2 px-3 text-right font-mono font-bold">${fx.roi_pct}%</td>
           <td class="py-2 px-3 text-right font-mono font-bold">${fx.roe_pct}%</td>
         `;
@@ -2246,12 +2703,43 @@
 
     function renderMonteCarlo() {
       const mc = appData.monteCarlo;
-      if (!mc) return;
+      const errEl = document.getElementById('mcErrorBanner');
 
-      document.getElementById('mcProbLoss').innerText = `${mc.probabilities.probability_of_financial_loss.toFixed(2)}%`;
-      document.getElementById('mcProbRoi20').innerText = `${mc.probabilities.probability_of_achieving_20pct_roi.toFixed(2)}%`;
-      document.getElementById('mcProbRoi30').innerText = `${mc.probabilities.probability_of_achieving_30pct_roi.toFixed(2)}%`;
-      document.getElementById('mcProbOverrun').innerText = `${mc.probabilities.probability_of_exceeding_construction_budget.toFixed(2)}%`;
+      if (!mc) {
+        if (errEl) {
+          errEl.classList.remove('hidden');
+          errEl.innerText = appData.monteCarloError || 'Monte Carlo simulation requires complete saved project parameters.';
+        }
+        ['mcProbLoss', 'mcProbRoi20', 'mcProbRoi30', 'mcProbOverrun', 'mcCostP10', 'mcCostP50', 'mcCostP90', 'mcContDefault', 'mcContSimulated', 'mcContFinding'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = '—';
+        });
+        ['mcProbLossSub', 'mcProbRoi20Sub', 'mcProbRoi30Sub', 'mcProbOverrunSub'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = 'Unavailable';
+        });
+        if (chartHistInstance) {
+          chartHistInstance.destroy();
+          chartHistInstance = null;
+        }
+        return;
+      }
+
+      if (errEl) errEl.classList.add('hidden');
+
+      const lossProb = mc.probabilities.probability_of_financial_loss;
+      const roi20Prob = mc.probabilities.probability_of_achieving_20pct_roi;
+      const roi30Prob = mc.probabilities.probability_of_achieving_30pct_roi;
+      const overrunProb = mc.probabilities.probability_of_exceeding_construction_budget;
+
+      document.getElementById('mcProbLoss').innerText = `${lossProb.toFixed(2)}%`;
+      document.getElementById('mcProbLossSub').innerText = lossProb <= 5 ? 'Low Loss Risk' : (lossProb <= 20 ? 'Moderate Loss Risk' : 'Elevated Loss Risk');
+      document.getElementById('mcProbRoi20').innerText = `${roi20Prob.toFixed(2)}%`;
+      document.getElementById('mcProbRoi20Sub').innerText = roi20Prob >= 80 ? 'Strong Hurdle Achievement' : 'Conditional Hurdle Achievement';
+      document.getElementById('mcProbRoi30').innerText = `${roi30Prob.toFixed(2)}%`;
+      document.getElementById('mcProbRoi30Sub').innerText = roi30Prob >= 70 ? 'High Probability' : 'Moderate / Uncertain';
+      document.getElementById('mcProbOverrun').innerText = `${overrunProb.toFixed(2)}%`;
+      document.getElementById('mcProbOverrunSub').innerText = 'Stochastic Cost Shock Probability';
 
       document.getElementById('mcCostP10').innerText = `$${Number(mc.cost_percentiles.p10_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD (GHS ${Number(mc.cost_percentiles.p10_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})})`;
       document.getElementById('mcCostP50').innerText = `$${Number(mc.cost_percentiles.p50_development_cost_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD (GHS ${Number(mc.cost_percentiles.p50_development_cost_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})})`;
@@ -2261,7 +2749,6 @@
       document.getElementById('mcContSimulated').innerText = `GHS ${Number(mc.contingency_analysis.simulated_p90_contingency_ghs).toLocaleString()} (${mc.contingency_analysis.simulated_contingency_percentage.toFixed(1)}%)`;
       document.getElementById('mcContFinding').innerText = mc.contingency_analysis.contingency_adequacy;
 
-      // Histogram Plot
       const bins = mc.profitability_distribution.profit_histogram_bins;
       const ctx = document.getElementById('chartMonteCarloHist').getContext('2d');
       if (chartHistInstance) chartHistInstance.destroy();
@@ -2279,93 +2766,93 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false }
-          },
+          plugins: { legend: { display: false } },
           scales: {
-            x: {
-              title: { display: true, text: 'Simulated Net Profit (USD)' },
-              ticks: { maxTicksLimit: 12 }
-            },
-            y: {
-              title: { display: true, text: 'Simulated Iteration Count' }
-            }
+            x: { title: { display: true, text: 'Simulated Net Profit (USD)' }, ticks: { maxTicksLimit: 12 } },
+            y: { title: { display: true, text: 'Simulated Iteration Count' } }
           }
         }
       });
     }
 
     async function runMonteCarlo() {
-      const res = await fetch('/api/project/simulate', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({iterations: 10000})
-      }).then(r => r.json());
-      appData.monteCarlo = res;
+      if (!activeProjectId) return;
+      try {
+        const res = await apiFetchJson(withProject('/api/project/simulate'), {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({iterations: 10000})
+        });
+        appData.monteCarlo = res;
+        appData.monteCarloError = null;
+      } catch (err) {
+        appData.monteCarlo = null;
+        appData.monteCarloError = err.message;
+      }
       renderMonteCarlo();
     }
 
     function populateSettingsForm() {
       const p = appData.parameters;
-      document.getElementById('inpUnitsCount').value = p.units_count;
-      document.getElementById('inpSellingPriceUSD').value = p.expected_selling_price_usd;
-      document.getElementById('inpExchangeRate').value = p.exchange_rate_ghs_usd;
-      document.getElementById('inpInterestRate').value = p.annual_borrowing_rate * 100;
-      document.getElementById('inpContingencyRate').value = p.contingency_rate * 100;
-      document.getElementById('inpLandCostGHS').value = p.land_acquisition_cost_ghs || 180000;
-      document.getElementById('inpEquityGHS').value = p.equity_contribution_ghs || 500000;
-      document.getElementById('inpDurationMonths').value = p.construction_duration_months;
-      document.getElementById('inpHoldingMonths').value = p.holding_period_months;
+      if (!p) return;
+      document.getElementById('inpUnitsCount').value = p.units_count ?? '';
+      document.getElementById('inpSellingPriceUSD').value = p.expected_selling_price_usd ?? '';
+      document.getElementById('inpExchangeRate').value = p.exchange_rate_ghs_usd ?? '';
+      document.getElementById('inpInterestRate').value = p.annual_borrowing_rate != null ? (p.annual_borrowing_rate * 100) : '';
+      document.getElementById('inpContingencyRate').value = p.contingency_rate != null ? (p.contingency_rate * 100) : '';
+      document.getElementById('inpLandCostGHS').value = p.land_acquisition_cost_ghs != null ? p.land_acquisition_cost_ghs : '';
+      document.getElementById('inpEquityGHS').value = p.equity_contribution_ghs != null ? p.equity_contribution_ghs : '';
+      document.getElementById('inpDurationMonths').value = p.construction_duration_months ?? '';
+      document.getElementById('inpHoldingMonths').value = p.holding_period_months ?? '';
 
       if (document.getElementById('inpChinaSourcing')) {
         document.getElementById('inpChinaSourcing').checked = !!p.china_sourcing_enabled;
       }
       if (document.getElementById('selPaintingSpec')) {
-        document.getElementById('selPaintingSpec').value = p.painting_specification || "UPPER_MIDRANGE";
+        document.getElementById('selPaintingSpec').value = p.painting_specification || 'UPPER_MIDRANGE';
       }
       if (document.getElementById('selUtilitiesSpec')) {
-        document.getElementById('selUtilitiesSpec').value = p.utilities_specification || "STANDARD";
+        document.getElementById('selUtilitiesSpec').value = p.utilities_specification || 'STANDARD';
       }
       if (document.getElementById('inpTempUtilities')) {
-        document.getElementById('inpTempUtilities').value = p.temporary_utilities_ghs || 25000;
+        document.getElementById('inpTempUtilities').value = p.temporary_utilities_ghs != null ? p.temporary_utilities_ghs : '';
       }
 
-      // Initialize and sync Regional Location Engine
-      syncLocationFromParameters(p.region_id || "GAR", p.mmda_id || "AMA");
+      syncLocationFromParameters(p.region_id || 'GAR', p.mmda_id || 'AMA');
     }
 
-    let cachedRegions = [];
+    async function ensureRegionsLoaded() {
+      if (!cachedRegions || cachedRegions.length === 0) {
+        cachedRegions = await apiFetchJson('/api/project/locations/regions');
+      }
+      return cachedRegions;
+    }
 
     async function syncLocationFromParameters(regionId, mmdaId) {
       try {
-        if (!cachedRegions || cachedRegions.length === 0) {
-          cachedRegions = await fetch('/api/project/locations/regions').then(r => r.json());
-          const selReg = document.getElementById('selRegion');
-          if (selReg) {
-            selReg.innerHTML = cachedRegions.map(r => 
-              `<option value="${r.region_id}">${r.name} (${r.region_id}) • Haulage: ${r.distance_from_tema_km}km</option>`
-            ).join('');
-          }
-        }
-
+        const regions = await ensureRegionsLoaded();
         const selReg = document.getElementById('selRegion');
-        if (selReg) selReg.value = regionId;
-
+        if (selReg) {
+          selReg.innerHTML = regions.map(r =>
+            `<option value="${r.region_id}">${r.name} (${r.region_id}) • Haulage: ${r.distance_from_tema_km}km</option>`
+          ).join('');
+          selReg.value = regionId;
+        }
         await populateMMDAsForRegion(regionId, mmdaId);
       } catch (err) {
-        console.error("Failed to sync location parameters:", err);
+        console.error('Failed to sync location parameters:', err);
       }
     }
 
     async function populateMMDAsForRegion(regionId, targetMmdaId = null) {
       try {
-        const mmdasList = await fetch(`/api/project/locations/mmdas?region_id=${regionId}`).then(r => r.json());
+        const mmdasList = await apiFetchJson(`/api/project/locations/mmdas?region_id=${encodeURIComponent(regionId)}`);
         const selMMDA = document.getElementById('selMMDA');
         if (selMMDA) {
-          selMMDA.innerHTML = mmdasList.map(m => 
+          selMMDA.innerHTML = mmdasList.map(m =>
             `<option value="${m.mmda_id}">${m.name} [${m.category}] • Permit: GHS ${Number(m.statutory_permit_fee_ghs).toLocaleString()}</option>`
           ).join('');
-          
+
           if (targetMmdaId && mmdasList.some(m => m.mmda_id === targetMmdaId)) {
             selMMDA.value = targetMmdaId;
           } else if (mmdasList.length > 0) {
@@ -2374,7 +2861,7 @@
         }
         await updateLocationFactorsCard(regionId, selMMDA ? selMMDA.value : targetMmdaId);
       } catch (err) {
-        console.error("Failed to load MMDAs:", err);
+        console.error('Failed to load MMDAs:', err);
       }
     }
 
@@ -2392,8 +2879,8 @@
     async function updateLocationFactorsCard(regionId, mmdaId) {
       if (!regionId || !mmdaId) return;
       try {
-        const profile = await fetch(`/api/project/locations/profile?region_id=${regionId}&mmda_id=${mmdaId}`).then(r => r.json());
-        
+        const profile = await apiFetchJson(`/api/project/locations/profile?region_id=${encodeURIComponent(regionId)}&mmda_id=${encodeURIComponent(mmdaId)}`);
+
         const badge = document.getElementById('locCompositeBadge');
         if (badge) badge.innerText = `Composite Factor: ${profile.composite_location_factor}x`;
 
@@ -2415,7 +2902,6 @@
         const catEl = document.getElementById('locMmdaCategoryText');
         if (catEl) catEl.innerText = `${profile.mmda_category} Assembly • ${profile.capital}`;
 
-        // Header pills
         const headerBadge = document.getElementById('headerLocationBadge');
         if (headerBadge) headerBadge.innerText = `${profile.region_name} • ${profile.mmda_name}`;
 
@@ -2424,56 +2910,65 @@
 
         const headerText = document.getElementById('headerLocationText');
         if (headerText) headerText.innerText = `${profile.region_name} (${profile.mmda_name})`;
-
       } catch (err) {
-        console.error("Failed to load location profile:", err);
+        console.error('Failed to load location profile:', err);
       }
     }
 
     async function saveParameters(e) {
       e.preventDefault();
+      if (!activeProjectId) return;
+
+      const landVal = document.getElementById('inpLandCostGHS').value;
+      const eqVal = document.getElementById('inpEquityGHS').value;
+      const tempVal = document.getElementById('inpTempUtilities').value;
+
       const payload = {
-        units_count: parseInt(document.getElementById('inpUnitsCount').value),
+        units_count: parseInt(document.getElementById('inpUnitsCount').value, 10),
         expected_selling_price_usd: parseFloat(document.getElementById('inpSellingPriceUSD').value),
         exchange_rate_ghs_usd: parseFloat(document.getElementById('inpExchangeRate').value),
         annual_borrowing_rate: parseFloat(document.getElementById('inpInterestRate').value) / 100.0,
         contingency_rate: parseFloat(document.getElementById('inpContingencyRate').value) / 100.0,
-        land_acquisition_cost_ghs: parseFloat(document.getElementById('inpLandCostGHS').value),
-        equity_contribution_ghs: parseFloat(document.getElementById('inpEquityGHS').value),
-        construction_duration_months: parseInt(document.getElementById('inpDurationMonths').value),
-        holding_period_months: parseInt(document.getElementById('inpHoldingMonths').value),
+        land_acquisition_cost_ghs: landVal !== '' ? parseFloat(landVal) : null,
+        equity_contribution_ghs: eqVal !== '' ? parseFloat(eqVal) : null,
+        construction_duration_months: parseInt(document.getElementById('inpDurationMonths').value, 10),
+        holding_period_months: parseInt(document.getElementById('inpHoldingMonths').value, 10),
         china_sourcing_enabled: document.getElementById('inpChinaSourcing') ? document.getElementById('inpChinaSourcing').checked : false,
-        painting_specification: document.getElementById('selPaintingSpec') ? document.getElementById('selPaintingSpec').value : "UPPER_MIDRANGE",
-        utilities_specification: document.getElementById('selUtilitiesSpec') ? document.getElementById('selUtilitiesSpec').value : "STANDARD",
-        temporary_utilities_ghs: document.getElementById('inpTempUtilities') ? parseFloat(document.getElementById('inpTempUtilities').value) : 25000.0,
-        region_id: document.getElementById('selRegion') ? document.getElementById('selRegion').value : "GAR",
-        mmda_id: document.getElementById('selMMDA') ? document.getElementById('selMMDA').value : "AMA"
+        painting_specification: document.getElementById('selPaintingSpec') ? document.getElementById('selPaintingSpec').value : 'UPPER_MIDRANGE',
+        utilities_specification: document.getElementById('selUtilitiesSpec') ? document.getElementById('selUtilitiesSpec').value : 'STANDARD',
+        temporary_utilities_ghs: tempVal !== '' ? parseFloat(tempVal) : 0.0,
+        region_id: document.getElementById('selRegion').value,
+        mmda_id: document.getElementById('selMMDA').value
       };
 
-      await fetch('/api/project/parameters', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload)
-      });
-
-      alert('Project parameters updated successfully. Recalculating system...');
-      loadInitialData();
-      switchTab('dashboard');
+      try {
+        await apiFetchJson(withProject('/api/project/parameters'), {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        alert('Project parameters updated successfully. Recalculating system...');
+        await loadInitialData();
+        switchTab('dashboard');
+      } catch (err) {
+        alert('Failed to update project parameters: ' + err.message);
+      }
     }
 
     async function toggleChinaSourcingFromProcurement() {
+      if (!activeProjectId) return;
       const current = appData.parameters && appData.parameters.china_sourcing_enabled;
       const target = !current;
       try {
-        await fetch('/api/project/parameters', {
+        await apiFetchJson(withProject('/api/project/parameters'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ china_sourcing_enabled: target })
         });
         await loadInitialData();
         const actionText = target
-          ? 'Enabled Direct China Sourcing! Net savings applied across Tiles, Sanitaryware, Kitchen & Doors packages (~GHS 125,000 saved).'
-          : 'Reverted to 100% Local Greater Accra Procurement.';
+          ? 'Enabled Direct China Sourcing! Saved package pricing applied to BOQ.'
+          : 'Reverted to local sourcing specifications.';
         alert(actionText);
       } catch (err) {
         alert('Failed to update procurement sourcing: ' + err.message);
@@ -2481,7 +2976,11 @@
     }
 
     function exportReport(type) {
-      window.open(`/api/reports/download/${type}`, '_blank');
+      if (!activeProjectId) {
+        alert('Select or create a project before exporting reports.');
+        return;
+      }
+      window.open(withProject(`/api/reports/download/${type}`), '_blank');
     }
 
     // -------------------------------------------------------------
@@ -2489,7 +2988,23 @@
     // -------------------------------------------------------------
     function renderHistory() {
       const h = appData.history;
-      if (!h || !h.snapshots) return;
+      const tbody = document.getElementById('tblHistoryBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      if (!h || !h.snapshots || h.snapshots.length === 0) {
+        document.getElementById('histActiveTag').innerText = '—';
+        document.getElementById('histActivePlanName').innerText = 'No snapshots recorded';
+        document.getElementById('histActiveGfa').innerText = '—';
+        document.getElementById('histActiveNet').innerText = '—';
+        document.getElementById('histActiveBudgetGhs').innerText = '—';
+        document.getElementById('histActiveBudgetUsd').innerText = '—';
+        document.getElementById('histTotalCount').innerText = '0';
+        const b = document.getElementById('takeoffActiveRevBadge');
+        if (b) b.innerText = '—';
+        tbody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-500">No plan or BOQ revision snapshots recorded for this project yet.</td></tr>';
+        return;
+      }
 
       const snapshots = h.snapshots;
       const active = snapshots.find(s => s.is_active_baseline) || snapshots[0];
@@ -2497,17 +3012,14 @@
       if (active) {
         document.getElementById('histActiveTag').innerText = active.revision_tag;
         document.getElementById('histActivePlanName').innerText = active.plan_name;
-        document.getElementById('histActiveGfa').innerText = active.gross_floor_area_m2.toFixed(1);
-        document.getElementById('histActiveNet').innerText = active.net_usable_floor_area_m2.toFixed(1);
+        document.getElementById('histActiveGfa').innerText = Number(active.gross_floor_area_m2).toFixed(1);
+        document.getElementById('histActiveNet').innerText = Number(active.net_usable_floor_area_m2).toFixed(1);
         document.getElementById('histActiveBudgetGhs').innerText = `GHS ${Number(active.grand_total_budget_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
         document.getElementById('histActiveBudgetUsd').innerText = `$${Number(active.grand_total_budget_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD`;
         const b = document.getElementById('takeoffActiveRevBadge');
         if (b) b.innerText = active.revision_tag;
       }
       document.getElementById('histTotalCount').innerText = snapshots.length;
-
-      const tbody = document.getElementById('tblHistoryBody');
-      tbody.innerHTML = '';
 
       snapshots.forEach(s => {
         const tr = document.createElement('tr');
@@ -2541,7 +3053,7 @@
             <span class="block text-[10px] text-slate-500">${s.upload_timestamp}</span>
           </td>
           <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-800">
-            ${s.gross_floor_area_m2.toFixed(1)}
+            ${Number(s.gross_floor_area_m2).toFixed(1)}
           </td>
           <td class="py-2.5 px-3 text-right font-mono">
             <div>${formatCurrency(s.essential_direct_cost_ghs, s.essential_direct_cost_usd)}</div>
@@ -2610,19 +3122,15 @@
     }
 
     async function activateRevision(revId) {
+      if (!activeProjectId) return;
       if (!confirm(`Are you sure you want to activate Revision ${revId} as the active project baseline?\n\nThis will update the Master GFA and Construction Cost across the entire project model.`)) return;
 
       try {
-        const res = await fetch(`/api/project/history/activate/${encodeURIComponent(revId)}`, {
+        const res = await apiFetchJson(withProject(`/api/project/history/activate/${encodeURIComponent(revId)}`), {
           method: 'POST'
-        }).then(r => r.json());
-
-        if (res.status === 'SUCCESS') {
-          await loadInitialData();
-          alert(`Successfully set ${res.active_snapshot.revision_tag} (${res.active_snapshot.plan_name}) as active project baseline!\nMaster GFA: ${res.active_snapshot.gross_floor_area_m2} m²`);
-        } else {
-          alert('Activation failed: ' + (res.detail || 'Unknown error'));
-        }
+        });
+        await loadInitialData();
+        alert(`Successfully set ${res.active_snapshot.revision_tag} (${res.active_snapshot.plan_name}) as active project baseline!\nMaster GFA: ${res.active_snapshot.gross_floor_area_m2} m²`);
       } catch (err) {
         alert('Activation error: ' + err.message);
       }
@@ -2673,30 +3181,26 @@
     async function runRevisionComparison() {
       const revA = document.getElementById('selCompareRevA').value;
       const revB = document.getElementById('selCompareRevB').value;
-      if (!revA || !revB) return;
+      if (!revA || !revB || !activeProjectId) return;
 
       try {
-        const data = await fetch(`/api/project/history/compare?rev_a=${encodeURIComponent(revA)}&rev_b=${encodeURIComponent(revB)}`).then(r => r.json());
+        const data = await apiFetchJson(withProject(`/api/project/history/compare?rev_a=${encodeURIComponent(revA)}&rev_b=${encodeURIComponent(revB)}`));
         const c = data.comparison;
 
-        // GFA Delta
         const gfaSign = c.gfa_diff_m2 > 0 ? '+' : '';
         document.getElementById('deltaGfaVal').innerText = `${gfaSign}${c.gfa_diff_m2.toFixed(1)} m²`;
         document.getElementById('deltaGfaPct').innerText = `${gfaSign}${c.gfa_pct_change.toFixed(1)}% variance`;
         document.getElementById('cardDeltaGfa').className = c.gfa_diff_m2 === 0 ? 'p-3 rounded-lg border bg-slate-50' : (c.gfa_diff_m2 > 0 ? 'p-3 rounded-lg border bg-amber-50 border-amber-200' : 'p-3 rounded-lg border bg-emerald-50 border-emerald-200');
 
-        // Budget Delta
         const bSign = c.budget_diff_ghs > 0 ? '+' : '';
         document.getElementById('deltaBudgetGhsVal').innerText = `${bSign}GHS ${Number(c.budget_diff_ghs).toLocaleString(undefined, {maximumFractionDigits: 0})}`;
         document.getElementById('deltaBudgetPct').innerText = `${bSign}${c.budget_pct_change.toFixed(1)}% (${bSign}$${Number(c.budget_diff_usd).toLocaleString(undefined, {maximumFractionDigits: 0})} USD)`;
         document.getElementById('cardDeltaBudget').className = c.budget_diff_ghs === 0 ? 'p-3 rounded-lg border bg-slate-50' : (c.budget_diff_ghs > 0 ? 'p-3 rounded-lg border bg-rose-50 border-rose-200' : 'p-3 rounded-lg border bg-emerald-50 border-emerald-200');
 
-        // Unit Rate Delta
         const uSign = c.cost_per_m2_diff_ghs > 0 ? '+' : '';
         document.getElementById('deltaCostM2Val').innerText = `${uSign}GHS ${Number(c.cost_per_m2_diff_ghs).toFixed(2)} / m²`;
         document.getElementById('deltaCostM2Usd').innerText = `${uSign}$${Number(c.cost_per_m2_diff_usd).toFixed(2)} / m²`;
 
-        // Phase Table
         const tbody = document.getElementById('tblCompareVarianceBody');
         tbody.innerHTML = '';
 
@@ -2717,17 +3221,19 @@
           `;
           tbody.appendChild(tr);
         });
-
       } catch (err) {
         console.error('Comparison error:', err);
       }
     }
 
     function openCaptureSnapshotModal() {
-      document.getElementById('snapInpPlanName').value = activeDrawingFile || 'Augustus_Architectural.pdf';
+      const pName = (appData.parameters && appData.parameters.project_name) || 'Project';
+      const defaultPlan = activeDrawingFile || `${pName} Baseline Plan`;
+      const gfaText = (appData.parameters && appData.parameters.gross_floor_area_m2) ? `${appData.parameters.gross_floor_area_m2} m²` : 'current GFA';
+      document.getElementById('snapInpPlanName').value = defaultPlan;
       const count = (appData.history && appData.history.snapshots) ? appData.history.snapshots.length + 1 : 1;
       document.getElementById('snapInpTag').value = `REV-${String(count).padStart(2, '0')}`;
-      document.getElementById('snapInpNotes').value = `Takeoff snapshot for ${activeDrawingFile} (GFA: ${appData.parameters.gross_floor_area_m2} m²). Reconciled BOQ and contingency isolation.`;
+      document.getElementById('snapInpNotes').value = `Snapshot for ${defaultPlan} (GFA: ${gfaText}). Reconciled BOQ and contingency isolation.`;
       document.getElementById('modalCaptureSnapshot').classList.remove('hidden');
     }
 
@@ -2737,6 +3243,7 @@
 
     async function submitManualSnapshot(e) {
       e.preventDefault();
+      if (!activeProjectId) return;
       const btn = document.getElementById('btnSubmitSnapshot');
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Recording...`;
       btn.disabled = true;
@@ -2748,24 +3255,84 @@
       };
 
       try {
-        const res = await fetch('/api/project/history/snapshot', {
+        const res = await apiFetchJson(withProject('/api/project/history/snapshot'), {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload)
-        }).then(r => r.json());
-
-        if (res.status === 'SUCCESS') {
-          closeCaptureSnapshotModal();
-          await loadInitialData();
-          switchTab('history');
-          alert(`Successfully recorded revision snapshot: ${res.snapshot.revision_tag} (${res.snapshot.plan_name})!`);
-        } else {
-          alert('Snapshot recording failed: ' + (res.detail || 'Unknown error'));
-        }
+        });
+        closeCaptureSnapshotModal();
+        await loadInitialData();
+        switchTab('history');
+        alert(`Successfully recorded revision snapshot: ${res.snapshot.revision_tag} (${res.snapshot.plan_name})!`);
       } catch (err) {
         alert('Snapshot error: ' + err.message);
       } finally {
         btn.innerHTML = `Record Revision`;
+        btn.disabled = false;
+      }
+    }
+
+    // Create Project Modal Functions
+    async function openCreateProjectModal() {
+      document.getElementById('createProjError').classList.add('hidden');
+      document.getElementById('formCreateProject').reset();
+      try {
+        const regions = await ensureRegionsLoaded();
+        const selReg = document.getElementById('newProjRegion');
+        selReg.innerHTML = regions.map(r => `<option value="${r.region_id}">${r.name} (${r.region_id})</option>`).join('');
+        await populateNewProjectMMDAs(selReg.value);
+      } catch (err) {
+        console.error('Failed to populate regions for new project:', err);
+      }
+      document.getElementById('modalCreateProject').classList.remove('hidden');
+    }
+
+    function closeCreateProjectModal() {
+      document.getElementById('modalCreateProject').classList.add('hidden');
+    }
+
+    async function populateNewProjectMMDAs(regionId) {
+      const mmdas = await apiFetchJson(`/api/project/locations/mmdas?region_id=${encodeURIComponent(regionId)}`);
+      const sel = document.getElementById('newProjMMDA');
+      sel.innerHTML = mmdas.map(m => `<option value="${m.mmda_id}">${m.name}</option>`).join('');
+    }
+
+    async function submitCreateProject(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('createProjError');
+      errEl.classList.add('hidden');
+      const btn = document.getElementById('btnSubmitNewProject');
+      btn.disabled = true;
+
+      const landRaw = document.getElementById('newProjLandGhs').value;
+      const payload = {
+        client_name: document.getElementById('newProjClient').value.trim(),
+        project_name: document.getElementById('newProjName').value.trim(),
+        property_type: document.getElementById('newProjType').value.trim(),
+        region_id: document.getElementById('newProjRegion').value,
+        mmda_id: document.getElementById('newProjMMDA').value,
+        gross_floor_area_m2: parseFloat(document.getElementById('newProjGfa').value),
+        units_count: parseInt(document.getElementById('newProjUnits').value, 10),
+        exchange_rate_ghs_usd: parseFloat(document.getElementById('newProjFx').value),
+        expected_selling_price_usd: parseFloat(document.getElementById('newProjSellUsd').value),
+        construction_cost_ghs: parseFloat(document.getElementById('newProjCostGhs').value),
+        land_acquisition_cost_ghs: landRaw !== '' ? parseFloat(landRaw) : null
+      };
+
+      try {
+        const res = await apiFetchJson('/api/projects', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        activeProjectId = res.project.id;
+        localStorage.setItem('apataiq_active_project_id', String(activeProjectId));
+        closeCreateProjectModal();
+        await loadInitialData();
+      } catch (err) {
+        errEl.innerText = err.message;
+        errEl.classList.remove('hidden');
+      } finally {
         btn.disabled = false;
       }
     }

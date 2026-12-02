@@ -427,10 +427,10 @@ class ProcurementEngine:
             )
         return alerts
 
-    def get_china_sourcing_analysis(self) -> Dict[str, Any]:
-        """Comprehensive comparative analysis of sourcing finishes & furnishings from China vs Greater Accra."""
-        fx = self.exchange_rate
-        packages = [
+    @staticmethod
+    def default_seed_china_packages() -> List[Dict[str, Any]]:
+        """Illustrative China CIF vs Greater Accra local sourcing benchmark packages for demo seeding."""
+        return [
             {
                 "package_name": "Floor & Wall Porcelain Tiles",
                 "origin_hub": "Foshan, Guangdong, China",
@@ -533,11 +533,65 @@ class ProcurementEngine:
             }
         ]
 
+    def get_china_sourcing_analysis(self) -> Dict[str, Any]:
+        """Compute comparative China CIF vs local sourcing analysis from DB records (or demo fixtures if no DB)."""
+        fx = self.exchange_rate
+        if self.db_engine is not None:
+            raw_rows = self.db_engine.list_china_sourcing_packages(self.project_id)
+            packages = []
+            for r in raw_rows:
+                landed_ghs = float(r["china_landed_total_ghs"])
+                local_ghs = float(r["local_accra_total_ghs"])
+                sav_ghs = round(local_ghs - landed_ghs, 2)
+                sav_pct = round((sav_ghs / local_ghs) * 100.0, 1) if local_ghs > 0 else 0.0
+                packages.append({
+                    "package_name": r["package_name"],
+                    "origin_hub": r["origin_hub"],
+                    "quantity": r["quantity_desc"],
+                    "china_fob_usd": float(r["china_fob_usd"]),
+                    "sea_freight_usd": float(r["sea_freight_usd"]),
+                    "customs_duty_ghs": float(r["customs_duty_ghs"]),
+                    "port_clearing_ghs": float(r["port_clearing_ghs"]),
+                    "local_haulage_ghs": float(r["local_haulage_ghs"]),
+                    "china_landed_total_ghs": landed_ghs,
+                    "china_landed_total_usd": round(landed_ghs / fx, 2),
+                    "local_accra_total_ghs": local_ghs,
+                    "local_accra_total_usd": round(local_ghs / fx, 2),
+                    "savings_ghs": sav_ghs,
+                    "savings_usd": round(sav_ghs / fx, 2),
+                    "savings_pct": sav_pct,
+                    "lead_time_days": int(r.get("lead_time_days") or 50),
+                    "procurement_window": r.get("procurement_window") or "",
+                    "risk_mitigation": r.get("risk_mitigation") or "",
+                    "quote_status": r.get("quote_status") or "ESTIMATE",
+                })
+        else:
+            packages = self.default_seed_china_packages()
+
+        if not packages:
+            return {
+                "packages": [],
+                "quote_status": "EMPTY",
+                "provenance_note": "No China sourcing packages recorded for this project yet.",
+                "summary": {
+                    "total_local_procurement_ghs": 0.0,
+                    "total_local_procurement_usd": 0.0,
+                    "total_china_landed_ghs": 0.0,
+                    "total_china_landed_usd": 0.0,
+                    "net_procurement_savings_ghs": 0.0,
+                    "net_procurement_savings_usd": 0.0,
+                    "average_savings_percentage": 0.0,
+                    "shipping_container_recommendation": "",
+                    "recommended_order_deadline": "",
+                },
+            }
+
         total_local_ghs = sum(p["local_accra_total_ghs"] for p in packages)
         total_china_ghs = sum(p["china_landed_total_ghs"] for p in packages)
         total_savings_ghs = total_local_ghs - total_china_ghs
         total_savings_usd = round(total_savings_ghs / fx, 2)
-        overall_savings_pct = round((total_savings_ghs / total_local_ghs) * 100, 1)
+        overall_savings_pct = round((total_savings_ghs / total_local_ghs) * 100, 1) if total_local_ghs > 0 else 0.0
+        avg_lead = round(sum(p["lead_time_days"] for p in packages) / len(packages))
 
         return {
             "packages": packages,
@@ -551,7 +605,8 @@ class ProcurementEngine:
                 "net_procurement_savings_ghs": total_savings_ghs,
                 "net_procurement_savings_usd": total_savings_usd,
                 "average_savings_percentage": overall_savings_pct,
-                "shipping_container_recommendation": "Consolidate all packages into One 40ft High-Cube Container (Maersk/Cosco Shenzhen -> Tema Port).",
-                "recommended_order_deadline": "January 15, 2027 to ensure Tema customs clearance by March 25, 2027."
+                "average_lead_time_days": avg_lead,
+                "shipping_container_recommendation": "Consolidate packages into container freight aligned with project schedule.",
+                "recommended_order_deadline": packages[0].get("procurement_window") or "",
             }
         }

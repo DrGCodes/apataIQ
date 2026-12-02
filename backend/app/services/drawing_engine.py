@@ -83,7 +83,7 @@ class DrawingEngine:
         self.user_annotations: Dict[str, List[MeasurementAnnotation]] = {}
 
     def _resolve_safe_drawing_path(self, filename: str, must_exist: bool = True) -> str:
-        """Validate filename and prevent path traversal outside drawings_dir."""
+        """Validate filename and prevent path traversal outside drawings_dir (project-scoped when DB is used)."""
         if not filename or "\x00" in filename:
             raise ValueError("Invalid drawing filename.")
         if os.path.basename(filename) != filename or "/" in filename or "\\" in filename or ".." in filename:
@@ -95,8 +95,21 @@ class DrawingEngine:
                 f"Unsupported drawing format {ext!r}. Allowed: {sorted(ALLOWED_DRAWING_EXTENSIONS)}"
             )
 
-        candidate = os.path.realpath(os.path.join(self.drawings_dir, filename))
         root = os.path.realpath(self.drawings_dir)
+        rel_path = filename
+
+        if self.db_engine is not None:
+            if must_exist:
+                rec = self.db_engine.get_drawing_file(self.project_id, filename)
+                if not rec:
+                    raise FileNotFoundError(f"Drawing file {filename!r} is not registered for project {self.project_id}.")
+                rel_path = rec.get("storage_key") or filename
+            else:
+                proj_dir = os.path.join(self.drawings_dir, f"project_{self.project_id}")
+                os.makedirs(proj_dir, exist_ok=True)
+                rel_path = os.path.join(f"project_{self.project_id}", filename)
+
+        candidate = os.path.realpath(os.path.join(self.drawings_dir, rel_path))
         if not (candidate == root or candidate.startswith(root + os.sep)):
             raise ValueError("Unsafe drawing path resolved outside drawings directory.")
 
@@ -126,7 +139,20 @@ class DrawingEngine:
             raise ValueError(f"Unreadable or corrupted image file {os.path.basename(full_path)!r}: {e}")
 
     def list_drawings(self) -> List[DrawingInfo]:
-        """List valid drawings available in the project drawings directory."""
+        """List valid drawings registered for the active project (or directory in standalone mode)."""
+        if self.db_engine is not None:
+            rows = self.db_engine.list_drawing_files(self.project_id)
+            return [
+                DrawingInfo(
+                    file_name=r["file_name"],
+                    file_size_bytes=int(r["file_size_bytes"]),
+                    file_type=r["file_type"],
+                    total_pages=int(r["total_pages"]),
+                    upload_date=r["upload_date"],
+                )
+                for r in rows
+            ]
+
         drawings: List[DrawingInfo] = []
         if not os.path.exists(self.drawings_dir):
             return drawings
@@ -201,11 +227,12 @@ class DrawingEngine:
             upload_date=datetime.now().strftime("%Y-%m-%d %H:%M"),
         )
         if self.db_engine is not None:
+            storage_key = f"project_{self.project_id}/{clean_name}"
             self.db_engine.upsert_drawing_file(
                 self.project_id,
                 {
                     "file_name": info.file_name,
-                    "storage_key": info.file_name,
+                    "storage_key": storage_key,
                     "file_type": info.file_type,
                     "file_size_bytes": info.file_size_bytes,
                     "total_pages": info.total_pages,
@@ -222,7 +249,7 @@ class DrawingEngine:
             raise ValueError(f"Page number {page_number} out of range (1..{total_pages}) for {filename!r}.")
 
         base_clean = os.path.splitext(os.path.basename(full_path))[0]
-        out_filename = f"{base_clean}_p{page_number}_{dpi}dpi.png"
+        out_filename = f"proj{self.project_id}_{base_clean}_p{page_number}_{dpi}dpi.png"
         out_path = os.path.join(self.cache_dir, out_filename)
 
         if os.path.exists(out_path) and os.path.getmtime(out_path) >= os.path.getmtime(full_path):

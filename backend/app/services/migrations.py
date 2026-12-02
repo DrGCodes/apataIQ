@@ -523,9 +523,37 @@ def migration_002_operational_persistence(cursor, backend: str, db_name: str = "
     _create_index_if_missing(cursor, backend, "idx_draw_file_proj", "drawing_files", "project_id, file_name", unique=True, db_name=db_name)
 
 
+def migration_003_china_sourcing_table(cursor, backend: str, db_name: str = ""):
+    """Add project-scoped table for China CIF vs local sourcing comparison packages."""
+    t = _dialect_types(backend)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS china_sourcing_packages (
+        id {t['auto_pk']},
+        project_id {t['int_t']} NOT NULL,
+        package_name {t['v255']} NOT NULL,
+        origin_hub {t['v255']} NOT NULL,
+        quantity_desc {t['v255']} NOT NULL,
+        china_fob_usd {t['flt_t']} NOT NULL,
+        sea_freight_usd {t['flt_t']} NOT NULL,
+        customs_duty_ghs {t['flt_t']} NOT NULL,
+        port_clearing_ghs {t['flt_t']} NOT NULL,
+        local_haulage_ghs {t['flt_t']} NOT NULL,
+        china_landed_total_ghs {t['flt_t']} NOT NULL,
+        local_accra_total_ghs {t['flt_t']} NOT NULL,
+        lead_time_days {t['int_t']} DEFAULT 50,
+        procurement_window {t['v255']},
+        risk_mitigation TEXT,
+        quote_status {t['v64']} DEFAULT 'ESTIMATE',
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    ){t['suffix']};
+    """)
+    _create_index_if_missing(cursor, backend, "idx_china_pkg_proj", "china_sourcing_packages", "project_id", db_name=db_name)
+
+
 MIGRATIONS: List[Tuple[str, str, Callable]] = [
     ("001", "initial_schema", migration_001_initial_schema),
     ("002", "operational_persistence", migration_002_operational_persistence),
+    ("003", "china_sourcing_table", migration_003_china_sourcing_table),
 ]
 
 

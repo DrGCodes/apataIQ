@@ -77,6 +77,7 @@ class DatabaseEngine:
         "goods_received_notes",
         "inventory_items",
         "inventory_transactions",
+        "china_sourcing_packages",
         "schedule_tasks",
         "schedule_milestones",
         "drawing_files",
@@ -104,6 +105,7 @@ class DatabaseEngine:
         "goods_received_notes",
         "inventory_items",
         "inventory_transactions",
+        "china_sourcing_packages",
         "schedule_tasks",
         "schedule_milestones",
         "drawing_files",
@@ -737,6 +739,69 @@ class DatabaseEngine:
                 seeded["schedule_milestones"] = len(milestones)
             else:
                 seeded["schedule_milestones"] = 0
+
+            # 8. China sourcing benchmark packages (idempotent)
+            self._execute(cursor, "SELECT COUNT(*) AS cnt FROM china_sourcing_packages WHERE project_id = ?;", (project_id,))
+            if int(cursor.fetchone()["cnt"]) == 0:
+                china_pkgs = ProcurementEngine.default_seed_china_packages()
+                for pkg in china_pkgs:
+                    self._execute(
+                        cursor,
+                        """
+                        INSERT INTO china_sourcing_packages (
+                            project_id, package_name, origin_hub, quantity_desc,
+                            china_fob_usd, sea_freight_usd, customs_duty_ghs,
+                            port_clearing_ghs, local_haulage_ghs, china_landed_total_ghs,
+                            local_accra_total_ghs, lead_time_days, procurement_window,
+                            risk_mitigation, quote_status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            project_id, pkg["package_name"], pkg["origin_hub"], pkg["quantity"],
+                            float(pkg["china_fob_usd"]), float(pkg["sea_freight_usd"]),
+                            float(pkg["customs_duty_ghs"]), float(pkg["port_clearing_ghs"]),
+                            float(pkg["local_haulage_ghs"]), float(pkg["china_landed_total_ghs"]),
+                            float(pkg["local_accra_total_ghs"]), int(pkg["lead_time_days"]),
+                            pkg["procurement_window"], pkg["risk_mitigation"], "ESTIMATE",
+                        ),
+                    )
+                seeded["china_sourcing_packages"] = len(china_pkgs)
+            else:
+                seeded["china_sourcing_packages"] = 0
+
+            # 9. Demo drawing files registration (idempotent, only if files exist on disk)
+            self._execute(cursor, "SELECT COUNT(*) AS cnt FROM drawing_files WHERE project_id = ?;", (project_id,))
+            if int(cursor.fetchone()["cnt"]) == 0:
+                import pymupdf
+                drawings_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "drawings"))
+                demo_drawings = ["Augustus_Architectural.pdf", "Augustus_Structural.pdf"]
+                reg_count = 0
+                for idx_d, fname in enumerate(demo_drawings):
+                    fpath = os.path.join(drawings_root, fname)
+                    if os.path.isfile(fpath):
+                        try:
+                            doc = pymupdf.open(fpath)
+                            pages = len(doc)
+                            doc.close()
+                        except Exception:
+                            pages = 1
+                        self._execute(
+                            cursor,
+                            """
+                            INSERT INTO drawing_files (
+                                project_id, file_name, storage_key, file_type, file_size_bytes,
+                                total_pages, scale_label, upload_date, uploaded_by, is_baseline
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (
+                                project_id, fname, fname, "PDF", os.path.getsize(fpath),
+                                pages, "1:100", "2023-09-15 14:30", "Demo Seed", 1 if idx_d == 0 else 0,
+                            ),
+                        )
+                        reg_count += 1
+                seeded["drawing_files"] = reg_count
+            else:
+                seeded["drawing_files"] = 0
 
         return seeded
 
@@ -1440,6 +1505,63 @@ class DatabaseEngine:
                 (project_id,),
             )
             return [dict(r) for r in cursor.fetchall()]
+
+    def list_china_sourcing_packages(self, project_id: int = 1) -> List[Dict[str, Any]]:
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            self._execute(
+                cursor,
+                "SELECT * FROM china_sourcing_packages WHERE project_id = ? ORDER BY id ASC;",
+                (project_id,),
+            )
+            return [dict(r) for r in cursor.fetchall()]
+
+    def upsert_china_sourcing_package(self, project_id: int, pkg: Dict[str, Any]) -> Dict[str, Any]:
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            self._execute(
+                cursor,
+                "SELECT id FROM china_sourcing_packages WHERE project_id = ? AND package_name = ?;",
+                (project_id, pkg["package_name"]),
+            )
+            existing = cursor.fetchone()
+            vals = (
+                pkg["origin_hub"], pkg.get("quantity_desc", pkg.get("quantity", "")),
+                float(pkg["china_fob_usd"]), float(pkg["sea_freight_usd"]),
+                float(pkg["customs_duty_ghs"]), float(pkg["port_clearing_ghs"]),
+                float(pkg["local_haulage_ghs"]), float(pkg["china_landed_total_ghs"]),
+                float(pkg["local_accra_total_ghs"]), int(pkg.get("lead_time_days", 50)),
+                pkg.get("procurement_window", ""), pkg.get("risk_mitigation", ""),
+                pkg.get("quote_status", "ESTIMATE"),
+            )
+            if existing:
+                self._execute(
+                    cursor,
+                    """
+                    UPDATE china_sourcing_packages SET
+                        origin_hub = ?, quantity_desc = ?, china_fob_usd = ?, sea_freight_usd = ?,
+                        customs_duty_ghs = ?, port_clearing_ghs = ?, local_haulage_ghs = ?,
+                        china_landed_total_ghs = ?, local_accra_total_ghs = ?, lead_time_days = ?,
+                        procurement_window = ?, risk_mitigation = ?, quote_status = ?
+                    WHERE id = ?;
+                    """,
+                    vals + (existing["id"],),
+                )
+            else:
+                self._execute(
+                    cursor,
+                    """
+                    INSERT INTO china_sourcing_packages (
+                        project_id, package_name, origin_hub, quantity_desc,
+                        china_fob_usd, sea_freight_usd, customs_duty_ghs,
+                        port_clearing_ghs, local_haulage_ghs, china_landed_total_ghs,
+                        local_accra_total_ghs, lead_time_days, procurement_window,
+                        risk_mitigation, quote_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (project_id, pkg["package_name"]) + vals,
+                )
+        return [p for p in self.list_china_sourcing_packages(project_id) if p["package_name"] == pkg["package_name"]][0]
 
     # -------------------------------------------------------------
     # SCHEDULE & MILESTONES REPOSITORY

@@ -83,7 +83,7 @@ class ReportingEngine:
         ws_exec.title = "Executive Summary"
         ws_exec.views.sheetView[0].showGridLines = True
         
-        ws_exec.cell(row=1, column=1, value="AUGUSTUS FRIMPONG RESIDENTIAL DEVELOPMENT").font = title_font
+        ws_exec.cell(row=1, column=1, value=str(financial_data["summary"]["project_name"]).upper()).font = title_font
         ws_exec.cell(row=2, column=1, value="Executive Project Summary & Real Estate Feasibility").font = Font(name="Segoe UI", size=11, italic=True)
         ws_exec.cell(row=3, column=1, value=f"Report Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Exchange Rate: 1 USD = {fx:.2f} GHS").font = Font(name="Segoe UI", size=9, color="64748B")
 
@@ -92,7 +92,7 @@ class ReportingEngine:
             ("Client / Developer", financial_data["summary"]["client"]),
             ("Location", financial_data["summary"]["location"]),
             ("Gross Floor Area (GFA)", f"{financial_data['summary']['gross_floor_area_m2']:,.1f} m² ({financial_data['summary']['gross_floor_area_sqft']:,.0f} sqft)"),
-            ("Construction Programme", f"{financial_data['summary']['construction_start']} to {financial_data['summary']['construction_completion']} (6 months)"),
+            ("Construction Programme", f"{financial_data['summary']['construction_start']} to {financial_data['summary']['construction_completion']} ({financial_data['summary']['duration_months']} months)"),
             ("Expected Selling Price (GHS)", f"GHS {financial_data['revenue_profitability']['total_selling_price_ghs']:,.2f}"),
             ("Expected Selling Price (USD)", f"USD {financial_data['revenue_profitability']['total_selling_price_usd']:,.2f}"),
             ("Total Construction Budget (GHS)", f"GHS {financial_data['costs']['total_construction_budget_ghs']:,.2f}"),
@@ -320,9 +320,9 @@ class ReportingEngine:
         elements = []
 
         # Header Block
-        elements.append(Paragraph("AUGUSTUS FRIMPONG RESIDENTIAL DEVELOPMENT", title_style))
+        elements.append(Paragraph(str(financial_data["summary"]["project_name"]).upper(), title_style))
         elements.append(Paragraph(
-            f"<b>Location:</b> Greater Accra Region, Ghana &nbsp;|&nbsp; <b>Property Type:</b> Two-Storey Residential Development<br/>"
+            f"<b>Location:</b> {financial_data['summary']['location']} &nbsp;|&nbsp; <b>Client:</b> {financial_data['summary']['client']}<br/>"
             f"<b>Date:</b> {datetime.now().strftime('%B %d, %Y')} &nbsp;|&nbsp; <b>Exchange Rate:</b> 1 USD = {financial_data['summary']['exchange_rate']:.2f} GHS &nbsp;|&nbsp; <b>Currency:</b> Dual GHS / USD",
             subtitle_style
         ))

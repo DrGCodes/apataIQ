@@ -388,16 +388,32 @@ def get_detailed_boq(
     project_id: int = Query(1, ge=1),
     regenerate: bool = Query(False),
 ):
-    """Retrieve persisted 20-column BOQ (or generate from rates if none persisted or regenerate=true)."""
+    """Retrieve persisted 20-column BOQ (returns empty state if ungenerated unless regenerate=true)."""
     inputs = _load_project_inputs(project_id)
     qs = _build_qs_engine(project_id, inputs)
     if not regenerate:
         persisted = qs.get_persisted_boq()
         if persisted is not None:
-            return persisted
+            return {**persisted, "is_empty": False}
+        loc_profile = qs.location_engine.get_location_factors(inputs.region_id, inputs.mmda_id)
+        empty_summary = qs._summarize_boq_items([], loc_profile)
+        return {**empty_summary, "is_empty": True}
+
     boq = qs.generate_detailed_boq()
     db_engine.save_boq_items(project_id, boq["items"])
-    return boq
+    db_engine.update_project_parameters(project_id, {"construction_cost_ghs": boq["essential_total_ghs"]})
+    return {**boq, "is_empty": False}
+
+
+@app.post("/api/project/boq/generate")
+def generate_project_boq(project_id: int = Query(1, ge=1)):
+    """Generate and persist 20-column BOQ from the project's saved inputs, location, and DB market prices."""
+    inputs = _load_project_inputs(project_id)
+    qs = _build_qs_engine(project_id, inputs)
+    boq = qs.generate_detailed_boq()
+    db_engine.save_boq_items(project_id, boq["items"])
+    db_engine.update_project_parameters(project_id, {"construction_cost_ghs": boq["essential_total_ghs"]})
+    return {"status": "SUCCESS", "boq": {**boq, "is_empty": False}}
 
 
 class BOQItemUpdatePayload(BaseModel):
@@ -468,11 +484,16 @@ def list_boq_edit_revisions(
 # -------------------------------------------------------------
 @app.get("/api/project/drawings")
 def get_drawings_info(project_id: int = Query(1, ge=1)):
-    """Return drawing metadata and extraction result for baseline plan."""
+    """Return drawing metadata and extraction result for the project's first registered drawing."""
     _load_project_inputs(project_id)
     drawing_engine = DrawingEngine(db_engine=db_engine, project_id=project_id)
+    registered = drawing_engine.list_drawings()
+    if not registered:
+        raise HTTPException(status_code=404, detail=f"No drawings registered for project {project_id}.")
+    first = registered[0]
+    default_page = 3 if (first.file_name == "Augustus_Architectural.pdf" and first.total_pages >= 3) else 1
     try:
-        return drawing_engine.analyze_drawing("Augustus_Architectural.pdf", 3)
+        return drawing_engine.analyze_drawing(first.file_name, default_page)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -531,11 +552,14 @@ def analyze_specific_drawing(
 
 @app.get("/api/project/drawings/render/{page_num}")
 def render_drawing_page_legacy(page_num: int, project_id: int = Query(1, ge=1)):
-    """Render page for baseline drawing."""
+    """Render page for first registered project drawing."""
     _load_project_inputs(project_id)
     drawing_engine = DrawingEngine(db_engine=db_engine, project_id=project_id)
+    drawings = drawing_engine.list_drawings()
+    if not drawings:
+        raise HTTPException(status_code=404, detail=f"No drawings registered for project_id={project_id}.")
     try:
-        img_path = drawing_engine.render_page_to_image("Augustus_Architectural.pdf", page_num)
+        img_path = drawing_engine.render_page_to_image(drawings[0]["file_name"], page_num)
         return FileResponse(img_path, media_type="image/png")
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -613,7 +637,7 @@ def save_measurement_annotation(
 class SyncTakeoffPayload(BaseModel):
     gross_floor_area_m2: float = Field(..., gt=0)
     external_wall_length_m: Optional[float] = Field(None, gt=0)
-    filename: Optional[str] = "Augustus_Architectural.pdf"
+    filename: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -624,9 +648,11 @@ def sync_takeoff_to_project(
 ):
     """Sync extracted/verified GFA to persisted project parameters, recalculate BOQ, and record DB snapshot."""
     inputs = _load_project_inputs(project_id)
+    prev_gfa = inputs.gross_floor_area_m2 if inputs.gross_floor_area_m2 > 0 else payload.gross_floor_area_m2
+    cost_per_m2 = inputs.construction_cost_ghs / prev_gfa if prev_gfa > 0 else 0.0
     inputs.gross_floor_area_m2 = payload.gross_floor_area_m2
-    base_cost_per_m2 = 1_345_200.0 / 246.0
-    inputs.construction_cost_ghs = round(payload.gross_floor_area_m2 * base_cost_per_m2, 2)
+    if cost_per_m2 > 0:
+        inputs.construction_cost_ghs = round(payload.gross_floor_area_m2 * cost_per_m2, 2)
 
     db_engine.update_project_parameters(
         project_id,
@@ -637,14 +663,17 @@ def sync_takeoff_to_project(
     )
 
     qs = _build_qs_engine(project_id, inputs)
-    boq = qs.generate_detailed_boq()
-    db_engine.save_boq_items(project_id, boq["items"])
+    boq = qs.get_persisted_boq()
+    if boq is None:
+        boq = qs.generate_detailed_boq()
+        db_engine.save_boq_items(project_id, boq["items"])
     hist = HistoryEngine(db_engine=db_engine, project_id=project_id)
+    plan_label = payload.filename or "Takeoff_Sync.pdf"
     snap = hist.record_snapshot(
-        plan_name=payload.filename or "Takeoff_Sync.pdf",
+        plan_name=plan_label,
         gfa_m2=payload.gross_floor_area_m2,
         boq_data={**boq, "exchange_rate": inputs.exchange_rate_ghs_usd},
-        notes=payload.notes or f"Synchronized takeoff from plan (GFA: {payload.gross_floor_area_m2} m²)",
+        notes=payload.notes or f"Synchronized takeoff from {plan_label} (GFA: {payload.gross_floor_area_m2} m²)",
     )
 
     return {
@@ -944,7 +973,10 @@ def download_project_report(
     inputs = _load_project_inputs(project_id)
     fin = FinancialEngine(inputs).compute_all()
     qs = _build_qs_engine(project_id, inputs)
-    boq = qs.get_persisted_boq() or qs.generate_detailed_boq()
+    boq = qs.get_persisted_boq()
+    if boq is None:
+        loc_profile = qs.location_engine.get_location_factors(inputs.region_id, inputs.mmda_id)
+        boq = qs._summarize_boq_items([], loc_profile)
     sch = SchedulingEngine(
         exchange_rate=inputs.exchange_rate_ghs_usd,
         annual_interest_rate=inputs.annual_borrowing_rate,
@@ -976,16 +1008,17 @@ def download_project_report(
         base_construction_months=inputs.construction_duration_months,
     )
 
+    slug = "".join(c if c.isalnum() else "_" for c in inputs.project_name).strip("_") or f"Project_{project_id}"
     rt = report_type.lower()
     if rt in ("excel", "xlsx"):
         path = reporting_engine.generate_excel_workbook(fin, boq, sch, proc_dict, sim)
-        return FileResponse(path, filename="Augustus_Frimpong_Development_Master_Model.xlsx", media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        return FileResponse(path, filename=f"{slug}_Master_Model.xlsx", media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     if rt == "pdf":
         path = reporting_engine.generate_pdf_report(fin, boq, sch, sim)
-        return FileResponse(path, filename="Augustus_Frimpong_Executive_Report.pdf", media_type="application/pdf")
+        return FileResponse(path, filename=f"{slug}_Executive_Report.pdf", media_type="application/pdf")
     if rt == "csv":
         path = reporting_engine.generate_boq_csv(boq)
-        return FileResponse(path, filename="Augustus_Frimpong_BOQ.csv", media_type="text/csv")
+        return FileResponse(path, filename=f"{slug}_BOQ.csv", media_type="text/csv")
     raise HTTPException(status_code=400, detail="Invalid report type. Supported: excel, pdf, csv.")
 
 
@@ -1019,7 +1052,7 @@ def compare_plan_revisions(
 
 
 class SnapshotManualPayload(BaseModel):
-    plan_name: Optional[str] = "Augustus_Architectural.pdf"
+    plan_name: Optional[str] = None
     revision_tag: Optional[str] = None
     notes: Optional[str] = "Manual revision snapshot"
 
@@ -1032,10 +1065,15 @@ def create_history_snapshot(
     """Capture current plan parameters and BOQ as a persisted historical snapshot."""
     inputs = _load_project_inputs(project_id)
     qs = _build_qs_engine(project_id, inputs)
-    boq = qs.get_persisted_boq() or qs.generate_detailed_boq()
+    boq = qs.get_persisted_boq()
+    if boq is None:
+        loc_profile = qs.location_engine.get_location_factors(inputs.region_id, inputs.mmda_id)
+        boq = qs._summarize_boq_items([], loc_profile)
+    drawings = db_engine.list_drawing_files(project_id)
+    fallback_plan_name = drawings[0]["file_name"] if drawings else f"{inputs.project_name} Baseline Plan"
     hist = HistoryEngine(db_engine=db_engine, project_id=project_id)
     snap = hist.record_snapshot(
-        plan_name=payload.plan_name or "Augustus_Architectural.pdf",
+        plan_name=payload.plan_name or fallback_plan_name,
         gfa_m2=inputs.gross_floor_area_m2,
         boq_data={**boq, "exchange_rate": inputs.exchange_rate_ghs_usd},
         revision_tag=payload.revision_tag,

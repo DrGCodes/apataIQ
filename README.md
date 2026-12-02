@@ -1,62 +1,48 @@
 # ApataIQ — Intelligent Construction Quantity Surveying, Project Management & Real Estate Investment Analysis System
 
-**Project:** Augustus Frimpong Residential Development  
-**Location:** Greater Accra, Ghana  
-**Property Type:** Two-Storey Luxury Residential Villa  
-**Version:** 1.0.0 Production Release  
+**Scope:** Multi-Project Quantity Surveying, Procurement, Scheduling & Feasibility Platform (Ghana)  
+**Database Backends:** SQLite (default local) & MySQL via PyMySQL  
+**API:** Python 3.10+ / FastAPI + Responsive Single-Page Dashboard
 
 ---
 
 ## 1. System Overview
 
-**ApataIQ** is an enterprise-grade, multidisciplinary construction intelligence and financial engineering platform developed for the **Augustus Frimpong Residential Development** in Greater Accra, Ghana. 
+**ApataIQ** is a database-backed construction intelligence and real estate feasibility platform tailored for residential and mixed-use developments in Ghana.
 
-The platform synthesizes the expertise of a **Senior Chartered Quantity Surveyor, Civil and Structural Engineer, Construction Project Manager, Ghanaian Procurement Specialist, Real Estate Investment Analyst, Financial Risk Analyst, Senior Full-Stack Engineer, and Data Visualization Specialist**.
+All project inputs, bills of quantities (BOQ), schedules, procurement quotes/GRNs/inventory balances, architectural drawings, measurement annotations, Monte Carlo configurations, and revision snapshots are persisted per `project_id` in the active SQLite or MySQL database.
 
 ### Key Capabilities
 
-1. **Architectural Drawing Ingestion & Visual Takeoff**:
-   - Ingests PDF, PNG, JPEG, TIFF architectural drawings.
-   - Extracts building dimensions, gross floor area (245.8 ~ 246 m²), room dimensions, wall perimeters (52m) and thicknesses (150mm), and gridlines (1-7, A-I).
-   - Interactive SVG visual measurement overlay with **RAG status tagging** (GREEN: verified dimension strings, AMBER: derived/openings estimates, RED: structural provisional quantities).
-   - Dimension-first calibration principle (no raw pixel scaling without explicit scale verification).
+1. **Architectural Drawing Ingestion & Visual Takeoff (`Tab 2`)**:
+   - Ingests PDF, PNG, JPEG, and TIFF drawings into project-scoped storage (`project_{project_id}/`).
+   - Interactive SVG measurement overlay with **RAG status tagging** (`GREEN`: verified dimensions, `AMBER`: derived estimates, `RED`: provisional quantities) persisted in `drawing_annotations`.
+   - Scale-aware GFA extraction and sync-to-BOQ workflow.
 
-2. **20-Column Bill of Quantities (BOQ)**:
-   - Covers SMM/CESMM/NRM compliant Sections **A through K**: Preliminaries, Earthworks, Substructure, Superstructure, Roofing, Architectural Finishes, Doors and Windows, Mechanical & Electrical Services, Interior Fittings, External Works, and Optional Enhancements.
-   - Dual currency throughout (GHS and USD).
-   - 10% contingency and inflation buffer strictly separated from committed contract sums.
-   - Automated reconciliation engine guaranteeing GHS 0.00 variance between detailed takeoff, executive budget, procurement orders, and cash-flow schedule.
+2. **20-Column Bill of Quantities (`Tab 3`)**:
+   - Covers SMM/CESMM/NRM sections **A through K** in dual currency (`GHS` and `USD`) with isolated contingency buffer and zero-variance reconciliation checks.
+   - Generates initial BOQs from saved project parameters, location indices, and database market prices, or imports/adjusts line items with revision auditing.
 
-3. **Intelligent Ghana Market Price Engine**:
-   - Curated 2026 Greater Accra price database across cement (Ghacem, Dangote, CIMAF), reinforcement steel (B5 Plus, Tema Steel, Sentuo), roofing (Domod, Western Rods, Rocksters), blocks, aggregates, sand, tiles, and artisan piece rates.
-   - Automated 30-day freshness checks and supplier quotation tracking.
+3. **Intelligent Ghana Market Price & Regional Location Engines (`Tab 10`)**:
+   - Database-backed material price registry (`market_prices`) across cement, reinforcement steel, roofing, blocks, aggregates, finishes, and artisan piece rates.
+   - Models all 16 Ghanaian administrative regions and representative MMDAs (port haulage premiums, wage multipliers, statutory permit fees).
 
-4. **Construction Programme & Critical Path Scheduling**:
-   - 6-month construction programme (November 30, 2026 to May 30, 2027) with provisional milestone checkpoints.
-   - Greater Accra seasonal modeling (Harmattan, Christmas shutdown, 21-28 day concrete slab curing, May rainy season onset).
-   - Earned Value Management (PV, EV, AC, CPI, SPI, EAC).
-   - Real-time financial delay impact calculator (daily interest carrying cost + site prelims burn rate).
+4. **Construction Programme & Critical Path Scheduling (`Tab 4`)**:
+   - Persisted WBS schedule tasks and milestones (`schedule_tasks`, `schedule_milestones`).
+   - Earned Value Management (PV, EV, AC, CPI, SPI, EAC) and daily carrying-cost delay calculator.
 
-5. **Procurement & Inventory Engine**:
-   - 3-Way supplier RFQ comparator (cement, rebar, roofing).
-   - Purchase order tracking and goods receipt notes (GRN).
-   - Stock balance monitoring, expected vs actual consumption, and wastage percentage tracking with automated threshold alerts.
+5. **Procurement, Inventory & China Sourcing (`Tab 5`)**:
+   - 3-Way supplier RFQ comparisons, purchase orders, Goods Received Notes (GRNs), and real-time derived inventory balances & wastage alerts.
+   - Project-scoped comparative China CIF vs. local showroom sourcing packages (`china_sourcing_packages`).
 
-6. **Real Estate Feasibility & Debt Amortization Engine**:
-   - Deterministic financial evaluation (Total Development Cost, Gross Profit, Net Profit after 15% corporate tax, Net ROI, Net ROE, Project IRR, Equity IRR).
-   - Supports 7 distinct debt financing structures (Structures A through G: Full Upfront, Progressive S-Curve Drawdowns, Equity-First, Interest-Only, Capitalized Interest, Amortizing, Flat Rate) with day-count conventions.
-   - Break-even selling price and target selling prices for 20%, 25%, 30%, and 40% net margin.
-   - Prevents treating missing financial inputs as confirmed zero values.
+6. **Real Estate Feasibility, Debt Structuring & Risk Analysis (`Tabs 6–8`)**:
+   - Deterministic DCF, Project & Equity IRR, ROE, ROI, break-even pricing, and 7 debt structures (`A`–`G`).
+   - Interactive 2D stress-test matrices and 10,000-iteration vectorized Monte Carlo simulation with persisted `monte_carlo_configs`.
+   - Missing required assumptions (such as unconfirmed land acquisition cost) are flagged as incomplete rather than silently treated as confirmed zero values.
 
-7. **Sensitivity Analysis & Monte Carlo Risk Simulation**:
-   - 2D heatmaps (Selling Price vs Construction Cost, Borrowing Rate vs Debt Ratio, FX sensitivity).
-   - Vectorized 10,000-run Monte Carlo simulation modeling simultaneous shocks across prices, labour, exchange rates, delays, and interest rates.
-   - P10, P50, P90 cost estimates and simulated contingency adequacy analysis.
-
-8. **Export & Reporting Center**:
-   - Formatted multi-sheet Excel workbook (.xlsx) via OpenPyXL.
-   - Executive PDF project summary report via ReportLab.
-   - Standard CSV exports.
+7. **Plan & BOQ Revision History (`Tab 9`) & Exports**:
+   - Database-backed snapshots (`plan_boq_snapshots`) with side-by-side variance comparison and baseline activation.
+   - OpenPyXL Excel workbook (`.xlsx`), ReportLab PDF summary (`.pdf`), and BOQ CSV exports scoped per `project_id`.
 
 ---
 
@@ -90,70 +76,77 @@ apataIQ/
 
 ---
 
-## 3. Quick Start & Installation
+## 3. Database Configuration, Migrations & Seeding
 
-### Prerequisites
-- Python 3.10+ (Tested on Python 3.15)
-- Modern web browser (Chrome, Edge, Firefox, Safari)
+### Environment Setup
 
-### Installation
-1. Clone or navigate to the project directory:
-   ```bash
-   cd "C:\Users\eugen\OneDrive - Collin College\1.Frimps Intelligence\apataIQ"
-   ```
-
-2. Install dependencies:
+1. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
 
-3. Run the automated test suite:
-   ```bash
-   python -m pytest backend/tests/test_apata_iq.py -v
-   ```
+2. Copy `env.example` to `.env` (never commit `.env`) and configure your database backend:
+   - **SQLite (default local `backend/data/apataiq.db`):**
+     ```env
+     ENVIRONMENT=development
+     PORT=5000
+     DB_BACKEND=sqlite
+     ```
+   - **MySQL (via PyMySQL):**
+     ```env
+     ENVIRONMENT=development
+     PORT=5000
+     DB_BACKEND=mysql
+     MYSQL_HOST=127.0.0.1
+     MYSQL_PORT=3306
+     MYSQL_USER=apataiq_app
+     MYSQL_PASSWORD=REPLACE_WITH_YOUR_LOCAL_PASSWORD
+     MYSQL_DATABASE=apataiq
+     ```
+     (Or provide `MYSQL_URL=mysql+pymysql://...`.)
 
-4. Launch the application:
+### Migrations & Project Initialization
+
+Initialize or upgrade schema tables safely without dropping existing data:
+```bash
+python backend/scripts/db_cli.py migrate
+```
+
+Other helpful database CLI commands (pass `--db-path <file>` to target an alternate SQLite file):
+- `python backend/scripts/db_cli.py status` — Check connection status, schema version, and row counts.
+- `python backend/scripts/db_cli.py backup` — Write a safe SQLite snapshot before schema updates.
+- `python backend/scripts/db_cli.py migrate-sqlite-to-mysql` — Copy an existing SQLite dataset cleanly to MySQL without overwriting non-empty targets unless `--overwrite` is explicitly passed.
+
+### Development Demo Seeding (Explicit Only)
+
+ApataIQ does **not** automatically inject demo records in production (`ENVIRONMENT=production`) and never renders hardcoded demo records for empty/unseeded projects. To populate a local development/demo dataset explicitly:
+
+```bash
+python backend/scripts/db_cli.py seed
+```
+
+`seed` is idempotent: it inserts missing benchmark demo records for Project `1` (`market_prices`, `suppliers`, `boq_items`, `schedule_tasks`, `china_sourcing_packages`, `drawing_files`, etc.) without overwriting user-modified operational rows.
+
+### Creating Real Projects
+
+1. Start the server:
    ```bash
    python run.py
    ```
+2. Open `http://127.0.0.1:5000` and click **+ New** in the top bar (or send `POST /api/projects`) to create an isolated project.
+3. Newly created projects start clean (no demo BOQ lines, demo drawings, demo RFQs, or demo snapshots). Use **Detailed BOQ -> Generate Initial BOQ from Project Inputs** (`POST /api/project/boq/generate?project_id=N`) or upload architectural plans via **Drawing Ingestion & Takeoff** to populate records for that project.
 
-5. Open your browser and navigate to:
-   - **Interactive Web Dashboard:** `http://127.0.0.1:8000`
-   - **Interactive Swagger REST API Docs:** `http://127.0.0.1:8000/docs`
+### Running Automated Tests
 
----
-
-## 4. Key Performance Baseline & Seed Comparison
-
-| Parameter | Preliminary Seed Estimate | ApataIQ Reconciled Baseline | Verification Status |
-| :--- | :--- | :--- | :--- |
-| **Gross Floor Area (GFA)** | 244.0 m² | 245.8 m² (~246 m²) | Measured from Architectural Plans (GF: 124.6 m², FF: 121.2 m²) |
-| **Direct Construction Cost** | GHS 1,345,200 | GHS 1,529,876 | Measured 20-column BOQ with verified 2026 Accra prices |
-| **10% Contingency Buffer** | GHS 134,520 | GHS 152,988 | Isolated from committed contractor spend |
-| **Approved Construction Budget** | GHS 1,479,720 | GHS 1,682,864 | Fully reconciled with procurement & cash flow |
-| **Expected Selling Price** | USD 230,000 | USD 230,000 (GHS 3,680,000 @ 16.00) | User editable |
-| **Net Development Profit** | - | USD 75,695 (GHS 1,211,114) | Net after 15% corporate profit tax |
-| **Net ROI / Net ROE** | - | **53.7% Net ROI / 242.2% Net ROE** | Structure B Progressive Financing (25% p.a.) |
-| **Break-Even Selling Price** | - | **USD 134,245** | Safety margin: +41.6% |
-| **Investment Recommendation** | - | **PROCEED (GREEN)** | Meets >= 30% hurdle rate |
+```bash
+python -m pytest backend/tests/test_apata_iq.py -v
+```
+Tests run exclusively against isolated temporary SQLite databases. Set `APATAIQ_TEST_MYSQL_URL` pointing to a disposable test database (name containing `test`) to also execute the opt-in live MySQL integration test.
 
 ---
 
-## 5. User Roles and Access Control
+## 4. Known Limitations & Recommendations
 
-- **Property Owner:** High-level executive dashboard, KPI tracking, profit realization, export downloads.
-- **Chartered Quantity Surveyor:** Full takeoff editing, 20-column BOQ rate adjustments, measurement confidence management.
-- **Civil & Structural Engineer:** Substructure and superstructure review, rebar schedule verification, provisional sign-offs.
-- **Construction Project Manager:** Schedule updates, Gantt critical path tracking, milestone certification, EVM inspection.
-- **Procurement Officer:** Supplier RFQs, 3-way quote comparisons, purchase orders, inventory and wastage management.
-- **Financial Risk Analyst:** Monte Carlo simulations, debt structure optimization, interest carrying calculations.
-- **Investor:** Investment returns, project & equity IRR, sensitivity matrices, break-even validation.
-- **Read-Only Observer:** Read-only viewing of dashboard and summary reports.
-
----
-
-## 6. Known Limitations & Recommendations
-
-1. **Structural Bar Bending Schedules:** While architectural dimensions are verified from the drawing set, full rebar quantities remain **provisional** until an explicit structural bar bending schedule is approved by the engineer of record.
-2. **Geotechnical Investigation:** Presumed soil bearing capacity is taken at standard Greater Accra baseline (150 kN/m² @ 1.2m depth). Foundation strip depths must be confirmed following on-site trial pitting.
-3. **Macroeconomic FX Rates:** Exchange rate is initialized at Bank of Ghana reference rate (16.00 GHS/USD). If the Cedi experiences rapid fluctuations, update the rate in the centralized settings tab to immediately recalculate uncommitted procurement.
+1. **Structural Bar Bending Schedules:** Structural rebar quantities extracted from general architectural drawings should be treated as **provisional** until an explicit structural bar bending schedule is confirmed by the engineer of record.
+2. **Unconfirmed Inputs:** Missing financial inputs (e.g., `land_acquisition_cost_ghs`) remain `null` and flag feasibility outputs as `PROVISIONAL / INCOMPLETE` until entered.
+3. **Production Security:** Keep `ENVIRONMENT=production` and `APATAIQ_ALLOW_RUNTIME_DB_SWITCH=false` in deployed environments, and supply `APATAIQ_ADMIN_TOKEN` if protected `/api/database/*` admin endpoints are enabled.

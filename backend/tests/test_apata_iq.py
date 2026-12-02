@@ -798,10 +798,12 @@ def test_domain_persistence_across_restarts_and_validation(monkeypatch):
         assert client.get("/api/project/drawings/analyze?filename=Augustus_Architectural.pdf&page=999").status_code == 400
 
         os.makedirs(temp_drawings, exist_ok=True)
+        import io
         from PIL import Image
-        blank_img = os.path.join(temp_drawings, "blank_site.png")
-        Image.new("RGB", (200, 200), color=(255, 255, 255)).save(blank_img)
+        buf = io.BytesIO()
+        Image.new("RGB", (200, 200), color=(255, 255, 255)).save(buf, format="PNG")
         de_custom = DrawingEngine(drawings_dir=temp_drawings, db_engine=test_db, project_id=1)
+        de_custom.save_uploaded_drawing("blank_site.png", buf.getvalue())
         res_blank = de_custom.analyze_drawing("blank_site.png", 1)
         assert res_blank.gross_floor_area_m2 == 0.0
         assert res_blank.extraction_status == "INCOMPLETE"
@@ -978,6 +980,190 @@ def test_real_mysql_integration_opt_in():
     assert status["backend"] == "mysql"
     assert status["table_counts"]["projects"] == 1
     assert status["table_counts"]["boq_items"] >= 30
+
+
+def test_unseeded_project_isolation_and_boq_generation(monkeypatch):
+    """Verify unseeded projects start empty without demo fixtures and remain isolated across API calls."""
+    import tempfile
+    from fastapi.testclient import TestClient
+    import backend.app.main as main_mod
+
+    temp_db = os.path.join(tempfile.gettempdir(), "test_apataiq_unseeded_iso.db")
+    for ext in ["", "-wal", "-shm"]:
+        if os.path.exists(temp_db + ext):
+            os.remove(temp_db + ext)
+
+    orig_db = main_mod.db_engine
+    db = DatabaseEngine(db_path=temp_db)
+    monkeypatch.setattr(main_mod, "db_engine", db)
+    client = TestClient(main_mod.app)
+
+    try:
+        # Empty database starts with zero projects
+        assert client.get("/api/projects").json()["projects"] == []
+
+        # Create clean Project 1 (unseeded)
+        c1 = client.post("/api/projects", json={
+            "client_name": "Kofi Boateng",
+            "project_name": "Tema Community 11 Residence",
+            "property_type": "Single-storey residential home",
+            "region_id": "GAR",
+            "mmda_id": "TMA",
+            "gross_floor_area_m2": 180.0,
+            "units_count": 1,
+            "exchange_rate_ghs_usd": 15.5,
+            "expected_selling_price_usd": 165000.0,
+            "construction_cost_ghs": 780000.0,
+            "land_acquisition_cost_ghs": 140000.0,
+        })
+        assert c1.status_code == 201
+        p1_id = c1.json()["project"]["id"]
+
+        # Unseeded project must return clean empty records, never demo fixtures
+        boq1 = client.get(f"/api/project/boq?project_id={p1_id}").json()
+        assert boq1["is_empty"] is True
+        assert boq1["items"] == []
+        assert boq1["essential_total_ghs"] == 0.0
+
+        drawings1 = client.get(f"/api/project/drawings/list?project_id={p1_id}").json()
+        assert drawings1 == []
+
+        drawing_summary1 = client.get(f"/api/project/drawings?project_id={p1_id}")
+        assert drawing_summary1.status_code == 404
+
+        sched1 = client.get(f"/api/project/schedule?project_id={p1_id}").json()
+        assert sched1["tasks"] == []
+        assert sched1["milestones"] == []
+
+        proc1 = client.get(f"/api/project/procurement?project_id={p1_id}").json()
+        assert proc1["rfqs"] == []
+        assert proc1["inventory"] == []
+        assert proc1["china_sourcing"]["quote_status"] == "EMPTY"
+        assert proc1["china_sourcing"]["packages"] == []
+
+        hist1 = client.get(f"/api/project/history?project_id={p1_id}").json()
+        assert hist1["snapshots"] == []
+        assert hist1["total_revisions"] == 0
+
+        # Explicit BOQ generation persists items for Project 1 only
+        gen1 = client.post(f"/api/project/boq/generate?project_id={p1_id}")
+        assert gen1.status_code == 200
+        assert gen1.json()["boq"]["is_empty"] is False
+        assert len(gen1.json()["boq"]["items"]) > 0
+
+        boq1_after = client.get(f"/api/project/boq?project_id={p1_id}").json()
+        assert boq1_after["is_empty"] is False
+        assert len(boq1_after["items"]) == len(gen1.json()["boq"]["items"])
+
+        # Create clean Project 2 and ensure it stays empty and isolated from Project 1
+        c2 = client.post("/api/projects", json={
+            "client_name": "Esi Mensah",
+            "project_name": "Takoradi Villa",
+            "region_id": "WES",
+            "mmda_id": "STMA",
+            "gross_floor_area_m2": 150.0,
+            "units_count": 1,
+            "exchange_rate_ghs_usd": 15.5,
+            "expected_selling_price_usd": 140000.0,
+            "construction_cost_ghs": 650000.0,
+        })
+        assert c2.status_code == 201
+        p2_id = c2.json()["project"]["id"]
+        assert p2_id != p1_id
+
+        boq2 = client.get(f"/api/project/boq?project_id={p2_id}").json()
+        assert boq2["is_empty"] is True
+        assert boq2["items"] == []
+    finally:
+        monkeypatch.setattr(main_mod, "db_engine", orig_db)
+        for ext in ["", "-wal", "-shm"]:
+            if os.path.exists(temp_db + ext):
+                try:
+                    os.remove(temp_db + ext)
+                except OSError:
+                    pass
+
+
+def test_seed_idempotency_across_drawings_and_china_sourcing():
+    """Verify repeated demo seed calls are idempotent and preserve user edits."""
+    import tempfile
+
+    temp_db = os.path.join(tempfile.gettempdir(), "test_apataiq_seed_idem.db")
+    for ext in ["", "-wal", "-shm"]:
+        if os.path.exists(temp_db + ext):
+            os.remove(temp_db + ext)
+
+    try:
+        db = DatabaseEngine(db_path=temp_db)
+        db.seed_demo_data(project_id=1)
+        counts_first = db.get_database_status()["table_counts"]
+
+        # Modify a user record and ensure second seed does not clobber or duplicate
+        db.update_project_parameters(1, {"project_name": "User Renamed Project"})
+        db.seed_demo_data(project_id=1)
+        counts_second = db.get_database_status()["table_counts"]
+
+        assert counts_second == counts_first
+        assert counts_second["china_sourcing_packages"] >= 5
+        assert counts_second["drawing_files"] >= 1
+        assert db.get_project_inputs(1)["project_name"] == "User Renamed Project"
+    finally:
+        for ext in ["", "-wal", "-shm"]:
+            if os.path.exists(temp_db + ext):
+                try:
+                    os.remove(temp_db + ext)
+                except OSError:
+                    pass
+
+
+def test_frontend_has_no_hardcoded_demo_values_and_stays_synced():
+    """Ensure frontend/index.html and root index.html are identical and free of hardcoded demo figures."""
+    with open(os.path.join("frontend", "index.html"), "r", encoding="utf-8") as f:
+        fe_html = f.read()
+    with open("index.html", "r", encoding="utf-8") as f:
+        root_html = f.read()
+
+    assert fe_html == root_html, "Root index.html must remain synchronized with frontend/index.html."
+
+    forbidden_demo_tokens = [
+        "Augustus Frimpong",
+        "Augustus_Architectural.pdf",
+        "1,682,864",
+        "2,255,159",
+        "1,211,114",
+        "134,245",
+        "350,200",
+        "231,550",
+        "118,650",
+        "1,465,854",
+        "789,305",
+        "216,803",
+        "29,317",
+        "99.88%",
+        "95.40%",
+        "21.50%",
+        "128,450",
+        "138,685",
+        "153,042",
+        "178,540",
+        "REV-01",
+    ]
+    for token in forbidden_demo_tokens:
+        assert token not in fe_html, f"Hardcoded demo token {token!r} found in frontend HTML."
+
+    required_state_elements = [
+        "globalLoadingBanner",
+        "globalErrorBanner",
+        "globalEmptyProjectBanner",
+        "drawingEmptyState",
+        "boqEmptyState",
+        "mcErrorBanner",
+        "selActiveProject",
+        "modalCreateProject",
+    ]
+    for elem_id in required_state_elements:
+        assert elem_id in fe_html, f"Expected UI state element {elem_id!r} missing from frontend HTML."
+
 
 
 
