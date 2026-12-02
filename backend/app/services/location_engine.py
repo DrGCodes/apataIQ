@@ -1,13 +1,18 @@
 """
-Ghana 16 Regions & 261 MMDAs Construction Location Engine
+Ghana 16 Regions & Representative MMDAs Construction Location Engine
 ApataIQ — Intelligent Construction QS & Project Management
 
 Models geographic price fluctuations, haulage surcharges from Tema/Takoradi ports,
 local artisan wage indices, and MMDA statutory permitting charges across Ghana.
+Note: Contains reviewed benchmark indices for all 16 regions and 63 representative
+MMDAs (partial national MMDA coverage, not all 261 MMDAs).
 """
 
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
+
+DEFAULT_LOCATION_SOURCE = "ApataIQ 2026 Ghana Regional Logistics Benchmark (63 representative MMDAs; partial national coverage)"
+DEFAULT_LOCATION_EFFECTIVE_DATE = "2026-11-01"
 
 
 class DistrictMMDA(BaseModel):
@@ -19,6 +24,9 @@ class DistrictMMDA(BaseModel):
     statutory_permit_fee_ghs: float = 35000.0
     market_land_benchmark_ghs: float = 180000.0
     haulage_surcharge_pct: float = 0.0
+    source_reference: str = DEFAULT_LOCATION_SOURCE
+    effective_date: str = DEFAULT_LOCATION_EFFECTIVE_DATE
+    verification_status: str = "BENCHMARK_ESTIMATE"
 
 
 class RegionProfile(BaseModel):
@@ -32,14 +40,19 @@ class RegionProfile(BaseModel):
     equipment_hire_index: float     # Plant hire & mobilization index
     default_selling_price_usd: float
     mmdas: List[DistrictMMDA]
+    source_reference: str = DEFAULT_LOCATION_SOURCE
+    effective_date: str = DEFAULT_LOCATION_EFFECTIVE_DATE
+    verification_status: str = "BENCHMARK_ESTIMATE"
 
 
 class LocationEngine:
-    def __init__(self):
-        self._regions: Dict[str, RegionProfile] = self._initialize_ghana_regions()
+    def __init__(self, db_engine: Optional[Any] = None):
+        self.db_engine = db_engine
+        self._regions: Dict[str, RegionProfile] = self.build_reference_regions()
 
-    def _initialize_ghana_regions(self) -> Dict[str, RegionProfile]:
-        """Initialize all 16 regions with representative MMDAs and location cost indices."""
+    @staticmethod
+    def build_reference_regions() -> Dict[str, RegionProfile]:
+        """Return reviewed reference dataset for 16 regions and 63 representative MMDAs."""
         return {
             "GAR": RegionProfile(
                 region_id="GAR",
@@ -314,8 +327,53 @@ class LocationEngine:
             )
         }
 
+    def _load_regions_map(self) -> Dict[str, RegionProfile]:
+        """Load location reference profiles from database if available, else reviewed reference set."""
+        if self.db_engine is not None:
+            reg_rows = self.db_engine.list_location_regions()
+            if reg_rows:
+                mmda_rows = self.db_engine.list_location_mmdas()
+                by_reg: Dict[str, List[DistrictMMDA]] = {}
+                for mr in mmda_rows:
+                    by_reg.setdefault(mr["region_id"], []).append(
+                        DistrictMMDA(
+                            mmda_id=mr["mmda_id"],
+                            name=mr["name"],
+                            category=mr["category"],
+                            capital=mr["capital"],
+                            local_quarry_distance_km=float(mr["local_quarry_distance_km"]),
+                            statutory_permit_fee_ghs=float(mr["statutory_permit_fee_ghs"]),
+                            market_land_benchmark_ghs=float(mr["market_land_benchmark_ghs"]),
+                            haulage_surcharge_pct=float(mr["haulage_surcharge_pct"]),
+                            source_reference=mr.get("source_reference") or DEFAULT_LOCATION_SOURCE,
+                            effective_date=mr.get("effective_date") or DEFAULT_LOCATION_EFFECTIVE_DATE,
+                            verification_status=mr.get("verification_status") or "BENCHMARK_ESTIMATE",
+                        )
+                    )
+                out: Dict[str, RegionProfile] = {}
+                for rr in reg_rows:
+                    rid = rr["region_id"]
+                    out[rid] = RegionProfile(
+                        region_id=rid,
+                        name=rr["name"],
+                        capital=rr["capital"],
+                        distance_from_tema_km=float(rr["distance_from_tema_km"]),
+                        distance_from_takoradi_km=float(rr["distance_from_takoradi_km"]),
+                        material_cost_index=float(rr["material_cost_index"]),
+                        labour_wage_index=float(rr["labour_wage_index"]),
+                        equipment_hire_index=float(rr["equipment_hire_index"]),
+                        default_selling_price_usd=float(rr["default_selling_price_usd"]),
+                        mmdas=by_reg.get(rid, []),
+                        source_reference=rr.get("source_reference") or DEFAULT_LOCATION_SOURCE,
+                        effective_date=rr.get("effective_date") or DEFAULT_LOCATION_EFFECTIVE_DATE,
+                        verification_status=rr.get("verification_status") or "BENCHMARK_ESTIMATE",
+                    )
+                return out
+        return self._regions
+
     def list_regions(self) -> List[Dict[str, Any]]:
         """Return summary of all 16 Ghanaian regions with key cost indices."""
+        regions = self._load_regions_map()
         return [
             {
                 "region_id": r.region_id,
@@ -326,34 +384,64 @@ class LocationEngine:
                 "labour_wage_index": r.labour_wage_index,
                 "equipment_hire_index": r.equipment_hire_index,
                 "default_selling_price_usd": r.default_selling_price_usd,
-                "mmdas_count": len(r.mmdas)
+                "mmdas_count": len(r.mmdas),
+                "verification_status": r.verification_status,
+                "effective_date": r.effective_date,
+                "source_reference": r.source_reference,
             }
-            for r in self._regions.values()
+            for r in regions.values()
         ]
 
     def get_region(self, region_id: str) -> Optional[RegionProfile]:
-        return self._regions.get(region_id.upper())
+        if not region_id:
+            return None
+        return self._load_regions_map().get(region_id.upper())
 
-    def list_mmdas(self, region_id: str) -> List[Dict[str, Any]]:
-        """Return all MMDAs belonging to a specific region."""
-        reg = self.get_region(region_id)
+    def list_mmdas(self, region_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return MMDAs for a specific region, or all loaded representative MMDAs if region_id is omitted."""
+        regions = self._load_regions_map()
+        if region_id is None:
+            all_mmdas = []
+            for r in regions.values():
+                for m in r.mmdas:
+                    d = m.model_dump()
+                    d["region_id"] = r.region_id
+                    all_mmdas.append(d)
+            return all_mmdas
+        reg = regions.get(region_id.upper())
         if not reg:
-            return []
+            raise ValueError(f"Unknown region_id: {region_id!r}. Valid regions: {sorted(regions.keys())}")
         return [m.model_dump() for m in reg.mmdas]
 
     def get_location_factors(self, region_id: str = "GAR", mmda_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Calculate deterministic location adjustment factors for materials, labour, equipment and permits.
+        Raises ValueError on unknown region_id or unknown mmda_id instead of silently falling back.
         """
-        reg = self.get_region(region_id) or self._regions["GAR"]
+        regions = self._load_regions_map()
+        reg_key = (region_id or "").strip().upper()
+        reg = regions.get(reg_key)
+        if not reg:
+            raise ValueError(f"Unknown region_id: {region_id!r}. Valid regions: {sorted(regions.keys())}")
+        if not reg.mmdas:
+            raise ValueError(f"No MMDA reference records configured for region {reg.region_id!r}.")
+
         selected_mmda = None
+        mmda_selection = "EXPLICIT"
         if mmda_id:
+            target = mmda_id.strip()
             for m in reg.mmdas:
-                if m.mmda_id.upper() == mmda_id.upper() or m.name.lower() == mmda_id.lower():
+                if m.mmda_id.upper() == target.upper() or m.name.lower() == target.lower():
                     selected_mmda = m
                     break
-        if not selected_mmda:
+            if not selected_mmda:
+                valid = [m.mmda_id for m in reg.mmdas]
+                raise ValueError(
+                    f"Unknown mmda_id {mmda_id!r} for region {reg.region_id!r}. Valid MMDAs in {reg.region_id}: {valid}"
+                )
+        else:
             selected_mmda = reg.mmdas[0]
+            mmda_selection = "REGIONAL_DEFAULT"
 
         mat_idx = reg.material_cost_index + selected_mmda.haulage_surcharge_pct
         lab_idx = reg.labour_wage_index
@@ -369,6 +457,7 @@ class LocationEngine:
             "mmda_id": selected_mmda.mmda_id,
             "mmda_name": selected_mmda.name,
             "mmda_category": selected_mmda.category,
+            "mmda_selection": mmda_selection,
             "distance_from_tema_km": reg.distance_from_tema_km,
             "material_cost_multiplier": round(mat_idx, 3),
             "labour_wage_multiplier": round(lab_idx, 3),
@@ -376,5 +465,9 @@ class LocationEngine:
             "composite_location_factor": composite_factor,
             "statutory_permit_fee_ghs": selected_mmda.statutory_permit_fee_ghs,
             "benchmark_land_cost_ghs": selected_mmda.market_land_benchmark_ghs,
-            "default_selling_price_usd": reg.default_selling_price_usd
+            "default_selling_price_usd": reg.default_selling_price_usd,
+            "verification_status": selected_mmda.verification_status,
+            "effective_date": selected_mmda.effective_date,
+            "source_reference": selected_mmda.source_reference,
+            "coverage_note": "Representative benchmark dataset covering 63 MMDAs across 16 regions (partial national coverage).",
         }

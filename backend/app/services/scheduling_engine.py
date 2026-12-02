@@ -37,14 +37,34 @@ class ScheduleTask(BaseModel):
 
 
 class SchedulingEngine:
-    def __init__(self, exchange_rate: float = 16.0, annual_interest_rate: float = 0.25, total_budget_ghs: float = 1_479_720.0):
-        self.exchange_rate = exchange_rate
-        self.annual_interest_rate = annual_interest_rate
-        self.total_budget_ghs = total_budget_ghs
+    def __init__(
+        self,
+        exchange_rate: float = 16.0,
+        annual_interest_rate: float = 0.25,
+        total_budget_ghs: float = 1_479_720.0,
+        debt_financing_ratio: float = 0.65,
+        prelims_budget_ghs: float = 65_000.0,
+        programme_days: int = 180,
+        project_name: str = "Augustus Frimpong Residential Development",
+        db_engine: Optional[Any] = None,
+        project_id: int = 1,
+    ):
+        if exchange_rate is None or exchange_rate <= 0:
+            raise ValueError("exchange_rate must be positive.")
+        self.exchange_rate = float(exchange_rate)
+        self.annual_interest_rate = float(annual_interest_rate)
+        self.total_budget_ghs = float(total_budget_ghs)
+        self.debt_financing_ratio = float(debt_financing_ratio)
+        self.prelims_budget_ghs = float(prelims_budget_ghs)
+        self.programme_days = max(1, int(programme_days))
+        self.project_name = project_name
+        self.db_engine = db_engine
+        self.project_id = project_id
 
-    def get_full_schedule(self) -> Dict[str, Any]:
-        """Generate 6-month WBS schedule with critical path and provisional milestones."""
-        tasks: List[ScheduleTask] = [
+    @staticmethod
+    def default_seed_tasks() -> List[ScheduleTask]:
+        """Illustrative 6-month WBS task fixtures for initial demo seeding."""
+        return [
             # Phase 1: Mobilization & Earthworks
             ScheduleTask(
                 task_id="TSK-01",
@@ -316,21 +336,10 @@ class SchedulingEngine:
             )
         ]
 
-        # Calculate EVM Aggregates
-        total_pv = sum(t.planned_value_ghs for t in tasks)
-        total_ev = sum(t.earned_value_ghs for t in tasks)
-        total_ac = sum(t.actual_cost_ghs for t in tasks)
-        
-        cpi = total_ev / total_ac if total_ac > 0 else 1.0
-        spi = total_ev / total_pv if total_pv > 0 else 1.0
-        
-        # Estimate at Completion (EAC) = Total Budget / CPI
-        eac_ghs = total_pv / cpi if cpi > 0 else total_pv
-        cost_variance_ghs = total_ev - total_ac
-        schedule_variance_ghs = total_ev - total_pv
-
-        # Milestones List
-        milestones = [
+    @staticmethod
+    def default_seed_milestones() -> List[Dict[str, Any]]:
+        """Illustrative milestone fixtures for initial demo seeding."""
+        return [
             {"date": "2026-11-30", "title": "Site clearing and mobilization", "status": "COMPLETED", "critical": True},
             {"date": "2026-12-24", "title": "Foundation completion", "status": "COMPLETED", "critical": True},
             {"date": "2027-01-31", "title": "Suspended slab completion", "status": "ON_TRACK", "critical": True},
@@ -339,36 +348,108 @@ class SchedulingEngine:
             {"date": "2027-03-31", "title": "Plastering and first-fix services completion", "status": "PLANNED", "critical": True},
             {"date": "2027-04-30", "title": "Major finishing works completion", "status": "PLANNED", "critical": True},
             {"date": "2027-05-23", "title": "Practical completion", "status": "PLANNED", "critical": True},
-            {"date": "2027-05-30", "title": "Final inspection and handover", "status": "PLANNED", "critical": True}
+            {"date": "2027-05-30", "title": "Final inspection and handover", "status": "PLANNED", "critical": True},
         ]
 
-        # Financial impact of delays calculator
-        # Daily interest carrying cost on average loan balance + daily site overhead burn
-        daily_prelims_burn_ghs = 65000.0 / 180.0  # ~361 GHS/day
-        daily_interest_carrying_ghs = (self.total_budget_ghs * 0.65 * self.annual_interest_rate) / 365.0 # ~659 GHS/day
+    def _load_tasks_and_milestones(self):
+        if self.db_engine is not None:
+            raw_tasks = self.db_engine.list_schedule_tasks(self.project_id)
+            tasks = [
+                ScheduleTask(
+                    task_id=r["task_id"],
+                    wbs_code=r["wbs_code"],
+                    task_name=r["task_name"],
+                    trade=r.get("trade") or "General",
+                    contractor=r["assigned_contractor"],
+                    start_date=r["start_date"],
+                    end_date=r["end_date"],
+                    duration_days=int(r["duration_days"]),
+                    progress_pct=float(r.get("progress_pct") or 0.0),
+                    is_critical_path=bool(r.get("is_critical_path", False)),
+                    dependencies=r.get("dependencies") or [],
+                    planned_value_ghs=float(r["budget_ghs"]),
+                    earned_value_ghs=float(r.get("earned_value_ghs") or 0.0),
+                    actual_cost_ghs=float(r.get("actual_cost_ghs") or 0.0),
+                    inspection_checkpoint=r.get("inspection_checkpoint") or "",
+                    milestone_tag=r.get("milestone_tag"),
+                )
+                for r in raw_tasks
+            ]
+            milestones = self.db_engine.list_schedule_milestones(self.project_id)
+            return tasks, milestones
+        return self.default_seed_tasks(), self.default_seed_milestones()
+
+    def update_task(self, task_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate and persist an update to a project schedule task."""
+        if self.db_engine is None:
+            raise RuntimeError("DatabaseEngine is required to persist schedule updates.")
+        if "progress_pct" in updates and updates["progress_pct"] is not None:
+            p = float(updates["progress_pct"])
+            if not (0.0 <= p <= 100.0):
+                raise ValueError("progress_pct must be between 0.0 and 100.0.")
+        if "actual_cost_ghs" in updates and updates["actual_cost_ghs"] is not None:
+            if float(updates["actual_cost_ghs"]) < 0.0:
+                raise ValueError("actual_cost_ghs cannot be negative.")
+        if "planned_value_ghs" in updates and updates["planned_value_ghs"] is not None:
+            if float(updates["planned_value_ghs"]) < 0.0:
+                raise ValueError("planned_value_ghs cannot be negative.")
+        return self.db_engine.update_schedule_task(self.project_id, task_id, updates)
+
+    def get_full_schedule(self) -> Dict[str, Any]:
+        """Load persisted WBS schedule and calculate EVM and delay-cost metrics."""
+        tasks, milestones = self._load_tasks_and_milestones()
+
+        total_pv = sum(t.planned_value_ghs for t in tasks)
+        total_ev = sum(t.earned_value_ghs for t in tasks)
+        total_ac = sum(t.actual_cost_ghs for t in tasks)
+
+        cpi = total_ev / total_ac if total_ac > 0 else 1.0
+        spi = total_ev / total_pv if total_pv > 0 else 1.0
+        eac_ghs = total_pv / cpi if cpi > 0 else total_pv
+        cost_variance_ghs = total_ev - total_ac
+        schedule_variance_ghs = total_ev - total_pv
+
+        if tasks:
+            prog_start = min(t.start_date for t in tasks)
+            prog_end = max(t.end_date for t in tasks)
+            try:
+                s_dt = datetime.strptime(prog_start, "%Y-%m-%d").date()
+                e_dt = datetime.strptime(prog_end, "%Y-%m-%d").date()
+                prog_days = max(1, (e_dt - s_dt).days + 1)
+            except Exception:
+                prog_days = self.programme_days
+        else:
+            prog_start = None
+            prog_end = None
+            prog_days = 0
+
+        daily_prelims_burn_ghs = self.prelims_budget_ghs / max(1, prog_days or self.programme_days)
+        daily_interest_carrying_ghs = (
+            self.total_budget_ghs * self.debt_financing_ratio * self.annual_interest_rate
+        ) / 365.0
         daily_total_delay_cost_ghs = daily_prelims_burn_ghs + daily_interest_carrying_ghs
 
         return {
-            "project_name": "Augustus Frimpong Residential Development",
-            "programme_start": "2026-11-30",
-            "programme_completion": "2027-05-30",
-            "programme_duration_days": 182,
+            "project_name": self.project_name,
+            "programme_start": prog_start,
+            "programme_completion": prog_end,
+            "programme_duration_days": prog_days,
             "tasks": [t.model_dump() for t in tasks],
             "milestones": milestones,
             "evm": {
-                "planned_value_ghs": total_pv,
-                "planned_value_usd": total_pv / self.exchange_rate,
-                "earned_value_ghs": total_ev,
-                "earned_value_usd": total_ev / self.exchange_rate,
-                "actual_cost_ghs": total_ac,
-                "actual_cost_usd": total_ac / self.exchange_rate,
+                "planned_value_ghs": round(total_pv, 2),
+                "planned_value_usd": round(total_pv / self.exchange_rate, 2),
+                "earned_value_ghs": round(total_ev, 2),
+                "earned_value_usd": round(total_ev / self.exchange_rate, 2),
+                "actual_cost_ghs": round(total_ac, 2),
+                "actual_cost_usd": round(total_ac / self.exchange_rate, 2),
                 "cost_performance_index": round(cpi, 3),
                 "schedule_performance_index": round(spi, 3),
                 "cost_variance_ghs": round(cost_variance_ghs, 2),
                 "schedule_variance_ghs": round(schedule_variance_ghs, 2),
                 "estimate_at_completion_ghs": round(eac_ghs, 2),
                 "estimate_at_completion_usd": round(eac_ghs / self.exchange_rate, 2),
-                "overall_completion_pct": round((total_ev / total_pv) * 100, 1)
+                "overall_completion_pct": round((total_ev / total_pv) * 100, 1) if total_pv > 0 else 0.0,
             },
             "delay_cost_impact": {
                 "daily_prelims_burn_ghs": round(daily_prelims_burn_ghs, 2),
@@ -377,6 +458,10 @@ class SchedulingEngine:
                 "daily_total_delay_cost_usd": round(daily_total_delay_cost_ghs / self.exchange_rate, 2),
                 "cost_of_14_day_delay_ghs": round(daily_total_delay_cost_ghs * 14, 2),
                 "cost_of_30_day_delay_ghs": round(daily_total_delay_cost_ghs * 30, 2),
-                "cost_of_60_day_delay_ghs": round(daily_total_delay_cost_ghs * 60, 2)
-            }
+                "cost_of_60_day_delay_ghs": round(daily_total_delay_cost_ghs * 60, 2),
+                "assumptions_note": (
+                    f"Prelims burn = GHS {self.prelims_budget_ghs:,.0f} / {max(1, prog_days or self.programme_days)} days; "
+                    f"carrying cost = {self.debt_financing_ratio*100:.0f}% debt ratio at {self.annual_interest_rate*100:.1f}% p.a. over 365 days."
+                ),
+            },
         }

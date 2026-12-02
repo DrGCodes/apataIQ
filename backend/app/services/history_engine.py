@@ -2,19 +2,15 @@
 Plan & BOQ Revision History Engine
 ApataIQ — Intelligent Construction QS & Project Management
 
-Maintains persistent audit trail of:
-- Uploaded architectural and structural drawing revisions
-- Extracted building parameters (GFA, Net Area, Wall Perimeters, Space Counts)
-- Corresponding 20-column BOQ snapshots and section breakdowns (A through K)
-- Side-by-side variance / delta comparison across revisions
-- One-click restoration/activation of historical plan versions
+Uses the relational database (`plan_revisions` table) as the authoritative
+store when `db_engine` is supplied, with idempotent legacy JSON import support.
 """
 
 import os
 import json
 from typing import Dict, Any, List, Optional
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class PlanBOQSnapshot(BaseModel):
@@ -24,34 +20,33 @@ class PlanBOQSnapshot(BaseModel):
     file_type: str                 # "PDF", "PNG", etc.
     upload_timestamp: str
     author: str = "Chartered Quantity Surveyor"
-    revision_notes: str
-    
+    revision_notes: str = ""
+
     # Architectural / Takeoff Metrics
     gross_floor_area_m2: float
-    net_usable_floor_area_m2: float
-    external_wall_length_m: float
-    wall_thickness_mm: float
-    detected_spaces_count: int
+    net_usable_floor_area_m2: float = 0.0
+    external_wall_length_m: float = 0.0
+    wall_thickness_mm: float = 150.0
+    detected_spaces_count: int = 0
     scale_label: str = "1:100"
-    
+
     # Reconciled BOQ Metrics
-    essential_direct_cost_ghs: float
-    essential_direct_cost_usd: float
-    contingency_10pct_ghs: float
-    contingency_10pct_usd: float
+    essential_direct_cost_ghs: float = 0.0
+    essential_direct_cost_usd: float = 0.0
+    contingency_10pct_ghs: float = 0.0
+    contingency_10pct_usd: float = 0.0
     grand_total_budget_ghs: float
     grand_total_budget_usd: float
-    optional_upgrades_ghs: float
-    exchange_rate: float
+    optional_upgrades_ghs: float = 0.0
+    exchange_rate: float = 16.00
     cost_per_m2_ghs: float
-    cost_per_m2_usd: float
-    
+    cost_per_m2_usd: float = 0.0
+
     # Detailed Phase Subtotals (A through K)
-    phase_subtotals_ghs: Dict[str, float]
-    phase_subtotals_usd: Dict[str, float]
-    
-    # Snapshot of items (or summary)
-    total_items_count: int
+    phase_subtotals_ghs: Dict[str, float] = {}
+    phase_subtotals_usd: Dict[str, float] = {}
+
+    total_items_count: int = 0
     is_active_baseline: bool = False
 
 
@@ -68,24 +63,23 @@ class RevisionComparison(BaseModel):
 
 
 class HistoryEngine:
-    def __init__(self, data_file: str = "backend/data/plan_boq_history.json"):
+    def __init__(
+        self,
+        data_file: str = "backend/data/plan_boq_history.json",
+        db_engine: Optional[Any] = None,
+        project_id: int = 1,
+    ):
         self.data_file = data_file
-        self.snapshots: List[PlanBOQSnapshot] = []
-        self._load_or_initialize()
+        self.db_engine = db_engine
+        self.project_id = project_id
+        self._snapshots: List[PlanBOQSnapshot] = []
+        if self.db_engine is None:
+            self._load_or_initialize()
 
-    def _load_or_initialize(self):
-        """Load persistent history from JSON or initialize with verified architectural baseline."""
-        if os.path.exists(self.data_file):
-            try:
-                with open(self.data_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    self.snapshots = [PlanBOQSnapshot(**s) for s in data]
-                    return
-            except Exception as e:
-                print(f"Error loading history file, re-initializing: {e}")
-
-        # Seed initial historical revisions
-        self.snapshots = [
+    @staticmethod
+    def default_seed_snapshots() -> List[Dict[str, Any]]:
+        """Illustrative initial plan revision fixtures for demo seeding."""
+        return [
             PlanBOQSnapshot(
                 revision_id="REV-2023-09-01",
                 revision_tag="REV-01",
@@ -93,7 +87,7 @@ class HistoryEngine:
                 file_type="PDF",
                 upload_timestamp="2023-09-15 14:30",
                 author="Lead Project Architect / QS",
-                revision_notes="Initial approved architectural tender set (13 sheets, 1:100 scale). Baseline measured takeoff.",
+                revision_notes="Initial architectural tender set (13 sheets, 1:100 scale). Baseline demo takeoff.",
                 gross_floor_area_m2=245.8,
                 net_usable_floor_area_m2=212.5,
                 external_wall_length_m=52.0,
@@ -121,7 +115,7 @@ class HistoryEngine:
                     "H. Mechanical and Electrical Services": 205000.0,
                     "I. Interior Fittings": 95000.0,
                     "J. External Works": 310058.0,
-                    "K. Optional Enhancements": 122500.0
+                    "K. Optional Enhancements": 122500.0,
                 },
                 phase_subtotals_usd={
                     "A. Preliminaries": 5000.0,
@@ -134,11 +128,11 @@ class HistoryEngine:
                     "H. Mechanical and Electrical Services": 12812.5,
                     "I. Interior Fittings": 5937.5,
                     "J. External Works": 19378.62,
-                    "K. Optional Enhancements": 7656.25
+                    "K. Optional Enhancements": 7656.25,
                 },
                 total_items_count=35,
-                is_active_baseline=True
-            ),
+                is_active_baseline=True,
+            ).model_dump(),
             PlanBOQSnapshot(
                 revision_id="REV-2023-10-18",
                 revision_tag="REV-02",
@@ -174,7 +168,7 @@ class HistoryEngine:
                     "H. Mechanical and Electrical Services": 205000.0,
                     "I. Interior Fittings": 95000.0,
                     "J. External Works": 316970.0,
-                    "K. Optional Enhancements": 122500.0
+                    "K. Optional Enhancements": 122500.0,
                 },
                 phase_subtotals_usd={
                     "A. Preliminaries": 5000.0,
@@ -187,23 +181,71 @@ class HistoryEngine:
                     "H. Mechanical and Electrical Services": 12812.5,
                     "I. Interior Fittings": 5937.5,
                     "J. External Works": 19810.62,
-                    "K. Optional Enhancements": 7656.25
+                    "K. Optional Enhancements": 7656.25,
                 },
                 total_items_count=35,
-                is_active_baseline=False
-            )
+                is_active_baseline=False,
+            ).model_dump(),
         ]
+
+    @property
+    def snapshots(self) -> List[PlanBOQSnapshot]:
+        if self.db_engine is not None:
+            return [self._row_to_snapshot(r) for r in self.db_engine.list_plan_revisions(self.project_id)]
+        return self._snapshots
+
+    @staticmethod
+    def _row_to_snapshot(row: Dict[str, Any]) -> PlanBOQSnapshot:
+        return PlanBOQSnapshot(
+            revision_id=row.get("revision_id") or row["revision_tag"],
+            revision_tag=row["revision_tag"],
+            plan_name=row["plan_name"],
+            file_type=row.get("file_type") or "PDF",
+            upload_timestamp=row["upload_timestamp"],
+            author=row.get("author") or "Quantity Surveyor",
+            revision_notes=row.get("revision_notes") or row.get("notes") or "",
+            gross_floor_area_m2=float(row["gross_floor_area_m2"]),
+            net_usable_floor_area_m2=float(row.get("net_usable_floor_area_m2") or 0.0),
+            external_wall_length_m=float(row.get("external_wall_length_m") or 0.0),
+            wall_thickness_mm=float(row.get("wall_thickness_mm") or 150.0),
+            detected_spaces_count=int(row.get("detected_spaces_count") or 0),
+            scale_label=row.get("scale_label") or "1:100",
+            essential_direct_cost_ghs=float(row.get("essential_direct_cost_ghs") or 0.0),
+            essential_direct_cost_usd=float(row.get("essential_direct_cost_usd") or 0.0),
+            contingency_10pct_ghs=float(row.get("contingency_10pct_ghs") or 0.0),
+            contingency_10pct_usd=float(row.get("contingency_10pct_usd") or 0.0),
+            grand_total_budget_ghs=float(row["grand_total_budget_ghs"]),
+            grand_total_budget_usd=float(row["grand_total_budget_usd"]),
+            optional_upgrades_ghs=float(row.get("optional_upgrades_ghs") or 0.0),
+            exchange_rate=float(row.get("exchange_rate") or 16.0),
+            cost_per_m2_ghs=float(row["cost_per_m2_ghs"]),
+            cost_per_m2_usd=float(row.get("cost_per_m2_usd") or 0.0),
+            phase_subtotals_ghs=row.get("phase_subtotals_ghs") or {},
+            phase_subtotals_usd=row.get("phase_subtotals_usd") or {},
+            total_items_count=int(row.get("total_items_count") or 0),
+            is_active_baseline=bool(row.get("is_active_baseline", False)),
+        )
+
+    def _load_or_initialize(self):
+        """Load JSON history in standalone mode (when no DatabaseEngine is passed)."""
+        if os.path.exists(self.data_file):
+            with open(self.data_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                self._snapshots = [PlanBOQSnapshot(**s) for s in data]
+                return
+        self._snapshots = [PlanBOQSnapshot(**s) for s in self.default_seed_snapshots()]
         self._save()
 
     def _save(self):
-        """Persist snapshots to JSON disk."""
         os.makedirs(os.path.dirname(self.data_file), exist_ok=True)
         with open(self.data_file, "w", encoding="utf-8") as f:
-            json.dump([s.model_dump() for s in self.snapshots], f, indent=2)
+            json.dump([s.model_dump() for s in self._snapshots], f, indent=2)
 
     def list_snapshots(self) -> List[Dict[str, Any]]:
         """Return all historical revisions in chronological order."""
-        return [s.model_dump() for s in self.snapshots]
+        if self.db_engine is not None:
+            return [self._row_to_snapshot(r).model_dump() for r in self.db_engine.list_plan_revisions(self.project_id)]
+        return [s.model_dump() for s in self._snapshots]
 
     def get_snapshot(self, revision_id: str) -> Optional[PlanBOQSnapshot]:
         for s in self.snapshots:
@@ -217,28 +259,28 @@ class HistoryEngine:
         gfa_m2: float,
         boq_data: Dict[str, Any],
         revision_tag: Optional[str] = None,
-        notes: str = "New plan upload and takeoff sync"
+        notes: str = "New plan upload and takeoff sync",
+        author: str = "Quantity Surveyor",
     ) -> PlanBOQSnapshot:
-        """Create a new historical snapshot of plan and its corresponding BOQ."""
-        fx = boq_data.get("exchange_rate", 16.00)
+        """Create and persist a new historical snapshot of plan and its corresponding BOQ."""
+        fx = float(boq_data.get("exchange_rate") or 0.0)
         if fx <= 0:
-            fx = 16.00
+            fx = float(boq_data.get("location_profile", {}).get("exchange_rate") or 16.0)
+        if fx <= 0:
+            raise ValueError("exchange_rate must be positive when recording a snapshot.")
 
+        existing = self.snapshots
         now = datetime.now()
-        rev_num = len(self.snapshots) + 1
+        rev_num = len(existing) + 1
         tag = revision_tag or f"REV-{rev_num:02d}"
         rev_id = f"REV-{now.strftime('%Y%m%d-%H%M%S')}"
 
-        essential_ghs = boq_data.get("essential_total_ghs", 0.0)
-        contingency_ghs = boq_data.get("contingency_10pct_ghs", essential_ghs * 0.10)
-        grand_total_ghs = boq_data.get("grand_total_essential_ghs", essential_ghs + contingency_ghs)
+        essential_ghs = float(boq_data.get("essential_total_ghs", 0.0))
+        contingency_ghs = float(boq_data.get("contingency_ghs", boq_data.get("contingency_10pct_ghs", 0.0)))
+        grand_total_ghs = float(boq_data.get("grand_total_essential_ghs", essential_ghs + contingency_ghs))
 
-        ext_wall = boq_data.get("external_wall_length_m", 52.0)
+        ext_wall = float(boq_data.get("external_wall_length_m", 52.0))
         spaces_count = len(boq_data.get("items", []))
-
-        # Reset active status
-        for s in self.snapshots:
-            s.is_active_baseline = False
 
         snap = PlanBOQSnapshot(
             revision_id=rev_id,
@@ -246,7 +288,7 @@ class HistoryEngine:
             plan_name=plan_name,
             file_type=os.path.splitext(plan_name)[1].replace(".", "").upper() or "PDF",
             upload_timestamp=now.strftime("%Y-%m-%d %H:%M"),
-            author="Quantity Surveyor",
+            author=author,
             revision_notes=notes,
             gross_floor_area_m2=round(gfa_m2, 2),
             net_usable_floor_area_m2=round(gfa_m2 * 0.865, 2),
@@ -260,24 +302,36 @@ class HistoryEngine:
             contingency_10pct_usd=round(contingency_ghs / fx, 2),
             grand_total_budget_ghs=round(grand_total_ghs, 2),
             grand_total_budget_usd=round(grand_total_ghs / fx, 2),
-            optional_upgrades_ghs=boq_data.get("optional_upgrades_total_ghs", 0.0),
+            optional_upgrades_ghs=float(boq_data.get("optional_upgrades_total_ghs", 0.0)),
             exchange_rate=fx,
             cost_per_m2_ghs=round(grand_total_ghs / gfa_m2, 2) if gfa_m2 > 0 else 0.0,
             cost_per_m2_usd=round((grand_total_ghs / fx) / gfa_m2, 2) if gfa_m2 > 0 else 0.0,
             phase_subtotals_ghs=boq_data.get("phase_subtotals_ghs", {}),
             phase_subtotals_usd=boq_data.get("phase_subtotals_usd", {}),
-            total_items_count=len(boq_data.get("items", [])),
-            is_active_baseline=True
+            total_items_count=spaces_count,
+            is_active_baseline=True,
         )
 
-        self.snapshots.append(snap)
+        if self.db_engine is not None:
+            payload = snap.model_dump()
+            payload["boq_data"] = boq_data
+            self.db_engine.save_plan_revision(self.project_id, payload)
+            return self.get_snapshot(tag) or snap
+
+        for s in self._snapshots:
+            s.is_active_baseline = False
+        self._snapshots.append(snap)
         self._save()
         return snap
 
     def set_active_baseline(self, revision_id: str) -> Optional[PlanBOQSnapshot]:
-        """Activate a historical revision as the current project baseline."""
+        """Activate a historical revision as the current project baseline transactionally."""
+        if self.db_engine is not None:
+            row = self.db_engine.activate_plan_revision(self.project_id, revision_id)
+            return self._row_to_snapshot(row) if row else None
+
         target = None
-        for s in self.snapshots:
+        for s in self._snapshots:
             if s.revision_id == revision_id or s.revision_tag == revision_id:
                 s.is_active_baseline = True
                 target = s
@@ -304,7 +358,6 @@ class HistoryEngine:
         cost_m2_diff_ghs = round(b.cost_per_m2_ghs - a.cost_per_m2_ghs, 2)
         cost_m2_diff_usd = round(b.cost_per_m2_usd - a.cost_per_m2_usd, 2)
 
-        # Compare phase by phase
         all_phases = sorted(list(set(list(a.phase_subtotals_ghs.keys()) + list(b.phase_subtotals_ghs.keys()))))
         phase_variances = []
         for ph in all_phases:
@@ -317,7 +370,7 @@ class HistoryEngine:
                 "cost_a_ghs": cost_a,
                 "cost_b_ghs": cost_b,
                 "diff_ghs": diff,
-                "pct_change": pct
+                "pct_change": pct,
             })
 
         return {
@@ -331,6 +384,6 @@ class HistoryEngine:
                 "budget_pct_change": budget_pct,
                 "cost_per_m2_diff_ghs": cost_m2_diff_ghs,
                 "cost_per_m2_diff_usd": cost_m2_diff_usd,
-                "phase_variances": phase_variances
-            }
+                "phase_variances": phase_variances,
+            },
         }

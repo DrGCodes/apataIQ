@@ -25,7 +25,7 @@ import pytest
 from app.services.financial_engine import ProjectFinancialInputs, FinancialEngine, calculate_irr_npv
 from app.services.qs_engine import QuantitySurveyingEngine
 from app.services.market_price_engine import MarketPriceEngine
-from app.services.drawing_engine import DrawingEngine
+from app.services.drawing_engine import DrawingEngine, MeasurementAnnotation
 from app.services.scheduling_engine import SchedulingEngine
 from app.services.procurement_engine import ProcurementEngine
 from app.services.monte_carlo_engine import MonteCarloSimulationEngine
@@ -344,9 +344,9 @@ def test_plan_boq_history():
 
 
 def test_location_regional_cost_indices():
-    """Verify Ghana 16-region and MMDA price index modeling and BOQ impact."""
+    """Verify Ghana 16-region and MMDA price index modeling, strict validation, and BOQ impact."""
     loc_engine = LocationEngine()
-    
+
     # 1. Verify 16 regions are registered
     regions = loc_engine.list_regions()
     assert len(regions) == 16
@@ -359,59 +359,74 @@ def test_location_regional_cost_indices():
     assert gar_factors["labour_wage_multiplier"] == 1.000
     assert gar_factors["composite_location_factor"] == 1.000
     assert gar_factors["statutory_permit_fee_ghs"] == 45_000.0
+    assert gar_factors["verification_status"] == "BENCHMARK_ESTIMATE"
 
-    # 3. Northern transit check: Upper East (Bolgatanga)
-    uea_factors = loc_engine.get_location_factors("UEA", "BOLGA")
-    assert uea_factors["material_cost_multiplier"] > 1.20  # Haulage increases imported/manufactured materials by 24%
-    assert uea_factors["labour_wage_multiplier"] < 1.00   # Local artisan wages are lower in northern districts
+    # 3. Northern transit check: Upper East (Bolgatanga = BOMA)
+    uea_factors = loc_engine.get_location_factors("UEA", "BOMA")
+    assert uea_factors["material_cost_multiplier"] > 1.20
+    assert uea_factors["labour_wage_multiplier"] < 1.00
     assert uea_factors["distance_from_tema_km"] > 750
-    assert uea_factors["statutory_permit_fee_ghs"] < 25_000.0  # District fees lower than Accra
+    assert uea_factors["statutory_permit_fee_ghs"] < 25_000.0
 
-    # 4. Verify QS Engine respects location factors and maintains perfect reconciliation
+    # 4. Invalid region or MMDA must raise ValueError instead of falling back silently
+    with pytest.raises(ValueError, match="Unknown region_id"):
+        loc_engine.get_location_factors("INVALID_REG", "AMA")
+    with pytest.raises(ValueError, match="Unknown mmda_id"):
+        loc_engine.get_location_factors("UEA", "BOLGA")
+
+    # 5. Verify QS Engine respects location factors and maintains perfect reconciliation
     qs_accra = QuantitySurveyingEngine(region_id="GAR", mmda_id="AMA")
     boq_accra = qs_accra.generate_detailed_boq()
 
-    qs_bolga = QuantitySurveyingEngine(region_id="UEA", mmda_id="BOLGA")
+    qs_bolga = QuantitySurveyingEngine(region_id="UEA", mmda_id="BOMA")
     boq_bolga = qs_bolga.generate_detailed_boq()
 
-    # Materials in Bolga should cost more than in Accra due to transit freight
     assert boq_bolga["essential_total_ghs"] > boq_accra["essential_total_ghs"]
     assert boq_bolga["reconciliation"]["reconciliation_variance_ghs"] == 0.0
     assert boq_accra["reconciliation"]["reconciliation_variance_ghs"] == 0.0
 
 
 def test_database_engine_persistence_and_backup():
-    """Verify relational database creation, table counts, parameter updates, and backups."""
+    """Verify non-destructive startup, explicit idempotent seeding, persistence, and backups."""
     import tempfile
     test_db_path = os.path.join(tempfile.gettempdir(), "test_apataiq.db")
-    if os.path.exists(test_db_path):
-        os.remove(test_db_path)
+    for ext in ["", "-wal", "-shm"]:
+        if os.path.exists(test_db_path + ext):
+            os.remove(test_db_path + ext)
 
     try:
+        # 1. Clean startup runs migrations only — does NOT auto-create demo projects
         db = DatabaseEngine(db_path=test_db_path)
         status = db.get_database_status()
         assert status["status"] == "ONLINE"
         assert "SQLite 3" in status["engine"]
+        assert db.list_projects() == []
 
-        # 1. Project & parameters seeded
+        # 2. Explicit demo seeding is idempotent and non-destructive
+        first_seed = db.seed_demo_data(1)
+        assert first_seed["projects"] == 1
+        assert first_seed["boq_items"] >= 30
+
         proj = db.get_project_inputs(1)
         assert proj["client_name"] == "Augustus Frimpong"
         assert proj["exchange_rate_ghs_usd"] == 16.00
 
-        # 2. Update parameters
+        # 3. Update parameters and ensure re-seeding does NOT overwrite them
         db.update_project_parameters(1, {
             "expected_selling_price_usd": 245000.0,
             "china_sourcing_enabled": True,
             "region_id": "ASH",
-            "region_name": "Ashanti"
+            "region_name": "Ashanti",
         })
+        second_seed = db.seed_demo_data(1)
+        assert second_seed["projects"] == 0
+        assert second_seed["boq_items"] == 0
+
         updated = db.get_project_inputs(1)
         assert updated["expected_selling_price_usd"] == 245000.0
         assert updated["china_sourcing_enabled"] is True
         assert updated["region_id"] == "ASH"
 
-        # 3. Seed all modules & verify row counts
-        db.seed_all_modules(1)
         status_after = db.get_database_status()
         counts = status_after["table_counts"]
         assert counts["projects"] == 1
@@ -421,7 +436,11 @@ def test_database_engine_persistence_and_backup():
         assert counts["purchase_orders"] >= 3
         assert counts["schedule_tasks"] >= 10
 
-        # 4. Verify hot backup
+        # 4. Reset refuses without explicit confirmation
+        with pytest.raises(PermissionError):
+            db.reset_test_database(confirm_disposable=False)
+
+        # 5. Verify hot backup
         backup_dir = os.path.join(tempfile.gettempdir(), "apataiq_test_backups")
         backup_file = db.backup_database(backup_dir=backup_dir)
         assert os.path.exists(backup_file)
@@ -431,14 +450,12 @@ def test_database_engine_persistence_and_backup():
         import gc
         del db
         gc.collect()
-        try:
-            if os.path.exists(test_db_path):
-                os.remove(test_db_path)
-            for ext in ["-wal", "-shm"]:
-                if os.path.exists(test_db_path + ext):
+        for ext in ["", "-wal", "-shm"]:
+            if os.path.exists(test_db_path + ext):
+                try:
                     os.remove(test_db_path + ext)
-        except OSError:
-            pass
+                except OSError:
+                    pass
 
 
 def test_mysql_config_parsing_and_env_detection(monkeypatch):
@@ -525,6 +542,25 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
             if "INFORMATION_SCHEMA.TABLES" in upper:
                 self._rows = [{"bytes": 65536}]
                 return
+            if "INFORMATION_SCHEMA.COLUMNS" in upper:
+                cur = self._conn.cursor()
+                tbl_name = params[1]
+                cur.execute(f"PRAGMA table_info({tbl_name});")
+                cols = [r["name"] for r in cur.fetchall()]
+                if "COUNT(*)" in upper:
+                    col_name = params[2]
+                    self._rows = [{"cnt": 1 if col_name in cols else 0}]
+                else:
+                    self._rows = [{"COLUMN_NAME": c} for c in cols]
+                return
+            if "INFORMATION_SCHEMA.STATISTICS" in upper:
+                cur = self._conn.cursor()
+                tbl_name = params[1]
+                idx_name = params[2]
+                cur.execute(f"PRAGMA index_list({tbl_name});")
+                idxs = [r["name"] for r in cur.fetchall()]
+                self._rows = [{"cnt": 1 if idx_name in idxs else 0}]
+                return
 
             # Translate MySQL DDL/upsert syntax to SQLite for in-memory verification
             adapted = sql.replace("%s", "?")
@@ -533,6 +569,7 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
             adapted = re.sub(r"\bENGINE=InnoDB[^;]*", "", adapted, flags=re.IGNORECASE)
             adapted = re.sub(r"\bVARCHAR\(\d+\)", "TEXT", adapted, flags=re.IGNORECASE)
             adapted = re.sub(r"\bLONGTEXT\b", "TEXT", adapted, flags=re.IGNORECASE)
+            adapted = re.sub(r"\bDATETIME\b", "TIMESTAMP", adapted, flags=re.IGNORECASE)
             adapted = re.sub(r"\bDOUBLE\b", "REAL", adapted, flags=re.IGNORECASE)
             adapted = re.sub(r"\bINT\b", "INTEGER", adapted, flags=re.IGNORECASE)
             if "ON DUPLICATE KEY UPDATE" in upper:
@@ -579,44 +616,54 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
 
     monkeypatch.setattr(db_mod, "pymysql", FakePyMySQL)
     monkeypatch.setattr(db_mod, "HAS_PYMYSQL", True)
+    monkeypatch.setenv("APATAIQ_ADMIN_TOKEN", "test-admin-secret")
+    monkeypatch.setenv("APATAIQ_ALLOW_RUNTIME_DB_SWITCH", "true")
 
     original_backend = main_mod.db_engine.backend
     original_db_path = main_mod.db_engine.db_path
     client = TestClient(main_mod.app)
+    headers = {"X-Admin-Token": "test-admin-secret"}
 
     try:
+        # 0. Verify unauthenticated call to admin endpoint is rejected
+        unauth = client.get("/api/database/config")
+        assert unauth.status_code == 401
+
         # 1. Seed a temporary SQLite database and connect API to it first
-        resp_sqlite = client.post("/api/database/sqlite/connect", json={"db_path": sqlite_temp_path, "auto_seed": True})
+        resp_sqlite = client.post("/api/database/sqlite/connect", json={"db_path": sqlite_temp_path, "auto_seed": True}, headers=headers)
         assert resp_sqlite.status_code == 200
         assert resp_sqlite.json()["database"]["backend"] == "sqlite"
 
-        # 2. Check /api/database/config
-        cfg_resp = client.get("/api/database/config")
+        # 2. Check /api/database/config (must not leak server path or passwords)
+        cfg_resp = client.get("/api/database/config", headers=headers)
         assert cfg_resp.status_code == 200
         assert cfg_resp.json()["backend"] == "sqlite"
+        assert "database_path" not in cfg_resp.json()
 
         # 3. Test MySQL connectivity endpoint
-        test_resp = client.post("/api/database/mysql/test", json={
-            "host": "127.0.0.1",
-            "port": 3306,
-            "user": "root",
-            "password": "pw",
-            "database": "apataiq_test",
-        })
+        test_resp = client.post(
+            "/api/database/mysql/test",
+            json={"host": "127.0.0.1", "port": 3306, "user": "root", "password": "pw", "database": "apataiq_test"},
+            headers=headers,
+        )
         assert test_resp.status_code == 200
         assert test_resp.json()["connected"] is True
         assert test_resp.json()["server_version"] == "8.0.36-MySQL"
 
-        # 4. Connect and migrate from SQLite to MySQL via API
-        conn_resp = client.post("/api/database/mysql/connect", json={
-            "host": "127.0.0.1",
-            "port": 3306,
-            "user": "root",
-            "password": "pw",
-            "database": "apataiq_test",
-            "create_database": True,
-            "migrate_from_sqlite": True,
-        })
+        # 4. Connect and migrate from SQLite to MySQL via API (simulated MySQL adapter)
+        conn_resp = client.post(
+            "/api/database/mysql/connect",
+            json={
+                "host": "127.0.0.1",
+                "port": 3306,
+                "user": "root",
+                "password": "pw",
+                "database": "apataiq_test",
+                "create_database": True,
+                "migrate_from_sqlite": True,
+            },
+            headers=headers,
+        )
         assert conn_resp.status_code == 200
         body = conn_resp.json()
         assert body["database"]["backend"] == "mysql"
@@ -624,13 +671,14 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
         assert body["migrated_rows"]["projects"] == 1
         assert body["migrated_rows"]["boq_items"] >= 30
         assert body["config"]["password_configured"] is True
+        assert "pw" not in str(body)
 
         # Verify MySQL DDL & queries were used
         assert any("AUTO_INCREMENT PRIMARY KEY" in s for s in recorded_sql)
         assert any("CREATE DATABASE IF NOT EXISTS `apataiq_test`" in s for s in recorded_sql)
 
         # 5. Query table rows through /api/database/table/{table_name} while on MySQL
-        tbl_resp = client.get("/api/database/table/projects?limit=10&offset=0")
+        tbl_resp = client.get("/api/database/table/projects?limit=10&offset=0", headers=headers)
         assert tbl_resp.status_code == 200
         assert tbl_resp.json()["total_records"] == 1
         assert tbl_resp.json()["records"][0]["client_name"] == "Augustus Frimpong"
@@ -643,16 +691,18 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
         assert len(snap["projects"]) == 1
         assert len(snap["boq_items"]) >= 30
 
-        # 7. Verify explicit /api/database/migrate endpoint
-        mig_resp = client.post("/api/database/migrate", json={"source_db_path": sqlite_temp_path, "overwrite": True})
+        # 7. Verify explicit /api/database/migrate rejects overwrite=False when target has rows
+        refused = client.post("/api/database/migrate", json={"source_db_path": sqlite_temp_path, "overwrite": False}, headers=headers)
+        assert refused.status_code == 409
+
+        # 8. Verify explicit /api/database/migrate succeeds with overwrite=True
+        mig_resp = client.post("/api/database/migrate", json={"source_db_path": sqlite_temp_path, "overwrite": True}, headers=headers)
         assert mig_resp.status_code == 200
         assert mig_resp.json()["migrated_rows"]["market_prices"] >= 20
 
     finally:
-        # Restore original backend so workspace state stays clean
         if original_backend == "sqlite":
-            main_mod.db_engine.connect_sqlite(db_path=original_db_path, auto_seed=True)
-            main_mod._sync_current_inputs_from_db(1)
+            main_mod.db_engine.connect_sqlite(db_path=original_db_path, auto_seed=False)
         for p in [backing_db_path, sqlite_temp_path]:
             for ext in ["", "-wal", "-shm"]:
                 if os.path.exists(p + ext):
@@ -660,6 +710,275 @@ def test_mysql_api_endpoints_and_migration(monkeypatch):
                         os.remove(p + ext)
                     except OSError:
                         pass
+
+
+def test_domain_persistence_across_restarts_and_validation(monkeypatch):
+    """
+    Verify DB persistence across engine/connection restarts, project isolation,
+    derived inventory/alerts, drawing validation, and strict financial/MC assumptions.
+    """
+    import tempfile
+    from fastapi.testclient import TestClient
+    import app.main as main_mod
+
+    temp_db_path = os.path.join(tempfile.gettempdir(), "test_apataiq_domains.db")
+    temp_drawings = os.path.join(tempfile.gettempdir(), "test_apataiq_drawings")
+    for ext in ["", "-wal", "-shm"]:
+        if os.path.exists(temp_db_path + ext):
+            os.remove(temp_db_path + ext)
+
+    orig_db = main_mod.db_engine
+    test_db = DatabaseEngine(db_path=temp_db_path)
+    test_db.seed_demo_data(project_id=1)
+    monkeypatch.setattr(main_mod, "db_engine", test_db)
+    client = TestClient(main_mod.app)
+
+    try:
+        # 1. Market price update persists across new MarketPriceEngine instance & API restart
+        mp1 = MarketPriceEngine(db_engine=test_db, project_id=1)
+        cement = mp1.get_price("MAT-CEM")
+        assert cement is not None
+        assert cement.selected_procurement_price == 105.0
+        assert cement.verification_status == "ESTIMATED"  # Seeded items not auto-labeled VERIFIED
+
+        upd_resp = client.post("/api/project/prices/update?project_id=1", json={
+            "item_code": "MAT-CEM",
+            "selected_procurement_price": 112.5,
+            "supplier": "Ghacem Verified Depot",
+            "verification_status": "VERIFIED",
+        })
+        assert upd_resp.status_code == 200
+        mp2 = MarketPriceEngine(db_engine=DatabaseEngine(db_path=temp_db_path), project_id=1)
+        assert mp2.get_price("MAT-CEM").selected_procurement_price == 112.5
+        assert mp2.get_price("MAT-CEM").verification_status == "VERIFIED"
+
+        # 2. BOQ edit persists, recalculates totals with project contingency rate, and records revision
+        boq_upd = client.patch("/api/project/boq/A.01?project_id=1", json={
+            "quantity": 2.0,
+            "material_unit_cost": 40000.0,
+            "change_reason": "Verified hoarding extension",
+        })
+        assert boq_upd.status_code == 200
+        assert boq_upd.json()["updated_item"]["source_status"] == "USER_ENTERED"
+        revs = client.get("/api/project/boq/revisions?project_id=1&item_number=A.01").json()["revisions"]
+        assert len(revs) == 1
+        assert revs[0]["change_reason"] == "Verified hoarding extension"
+
+        # 3. Procurement GRN & Inventory transaction derive stock & alerts dynamically
+        grn_resp = client.post("/api/project/procurement/grn?project_id=1", json={
+            "grn_number": "GRN-TEST-99",
+            "po_number": "PO-2026-002",
+            "item_code": "MAT-CEM",
+            "quantity_received": 200.0,
+            "unit": "bags",
+            "received_date": "2026-12-01",
+        })
+        assert grn_resp.status_code == 201
+        proc_after = client.get("/api/project/procurement?project_id=1").json()
+        cem_inv = [i for i in proc_after["inventory"] if i["item_code"] == "MAT-CEM"][0]
+        assert cem_inv["total_received"] == 600.0
+        assert cem_inv["remaining_stock"] == 278.0
+        assert cem_inv["reorder_alert"] is False
+
+        # 4. Schedule task update persists & recalculates EVM
+        sch_resp = client.patch("/api/project/schedule/tasks/TSK-09?project_id=1", json={
+            "progress_pct": 50.0,
+            "actual_cost_ghs": 90000.0,
+        })
+        assert sch_resp.status_code == 200
+        assert sch_resp.json()["task"]["progress_pct"] == 50.0
+        sch_reload = SchedulingEngine(db_engine=DatabaseEngine(db_path=temp_db_path), project_id=1).get_full_schedule()
+        t09 = [t for t in sch_reload["tasks"] if t["task_id"] == "TSK-09"][0]
+        assert t09["progress_pct"] == 50.0
+        assert t09["earned_value_ghs"] == 97500.0
+
+        # 5. Drawing validation: missing file -> 404, traversal -> 400, arbitrary PDF has no fake GFA, annotations persist
+        assert client.get("/api/project/drawings/analyze?filename=DoesNotExist.pdf&page=1").status_code == 404
+        assert client.get("/api/project/drawings/analyze?filename=../secret.pdf&page=1").status_code == 400
+        assert client.get("/api/project/drawings/analyze?filename=Augustus_Architectural.pdf&page=999").status_code == 400
+
+        os.makedirs(temp_drawings, exist_ok=True)
+        from PIL import Image
+        blank_img = os.path.join(temp_drawings, "blank_site.png")
+        Image.new("RGB", (200, 200), color=(255, 255, 255)).save(blank_img)
+        de_custom = DrawingEngine(drawings_dir=temp_drawings, db_engine=test_db, project_id=1)
+        res_blank = de_custom.analyze_drawing("blank_site.png", 1)
+        assert res_blank.gross_floor_area_m2 == 0.0
+        assert res_blank.extraction_status == "INCOMPLETE"
+
+        anno = MeasurementAnnotation(
+            annotation_id="USR-RM-1",
+            sheet_reference="blank_site.png (Page 1)",
+            element_category="ROOM",
+            element_name="Verified Studio",
+            dimension_string="5,000 mm x 4,000 mm",
+            extracted_value=20.0,
+            unit="m²",
+            measurement_method="User manual calibration",
+            confidence_score=1.0,
+            verification_status="USER_ENTERED",
+            rag_status="GREEN",
+            notes="Calibrated manually",
+        )
+        de_custom.add_or_update_annotation("blank_site.png", 1, anno)
+        de_custom_reloaded = DrawingEngine(drawings_dir=temp_drawings, db_engine=DatabaseEngine(db_path=temp_db_path), project_id=1)
+        assert de_custom_reloaded.analyze_drawing("blank_site.png", 1).gross_floor_area_m2 == 20.0
+
+        # 6. Project isolation: create Project 2 with missing land cost
+        p2_resp = client.post("/api/projects", json={
+            "client_name": "Ama Mensah",
+            "project_name": "Kumasi Duplex",
+            "region_id": "ASH",
+            "mmda_id": "KMA",
+            "expected_selling_price_usd": 180000.0,
+            "construction_cost_ghs": 900000.0,
+            "land_acquisition_cost_ghs": None,
+        })
+        assert p2_resp.status_code == 201
+        p2_id = p2_resp.json()["project"]["id"]
+        assert p2_id != 1
+
+        # Missing land cost on Project 2 must NOT appear as confirmed 0.0 and must reject simulation
+        fin2 = client.get(f"/api/project/financials?project_id={p2_id}").json()
+        assert fin2["is_provisional_incomplete"] is True
+        assert fin2["costs"]["land_acquisition_cost_ghs"] is None
+        sim2 = client.post(f"/api/project/simulate?project_id={p2_id}", json={"iterations": 1000})
+        assert sim2.status_code == 400
+        # Project 1 remains unaffected
+        assert client.get("/api/project/parameters?project_id=1").json()["client_name"] == "Augustus Frimpong"
+
+        # 7. Security: runtime DB switch blocked when APATAIQ_ALLOW_RUNTIME_DB_SWITCH is false
+        monkeypatch.setenv("APATAIQ_ALLOW_RUNTIME_DB_SWITCH", "false")
+        monkeypatch.delenv("APATAIQ_ADMIN_TOKEN", raising=False)
+        assert client.post("/api/database/mysql/test", json={}).status_code == 403
+
+    finally:
+        monkeypatch.setattr(main_mod, "db_engine", orig_db)
+        import shutil
+        if os.path.exists(temp_drawings):
+            shutil.rmtree(temp_drawings, ignore_errors=True)
+        for ext in ["", "-wal", "-shm"]:
+            if os.path.exists(temp_db_path + ext):
+                try:
+                    os.remove(temp_db_path + ext)
+                except OSError:
+                    pass
+
+
+def test_legacy_schema_migration_and_json_history_import():
+    """Verify migrations upgrade a legacy 8-table SQLite database without losing existing rows."""
+    import sqlite3
+    import tempfile
+
+    legacy_db = os.path.join(tempfile.gettempdir(), "test_apataiq_legacy_mig.db")
+    for ext in ["", "-wal", "-shm"]:
+        if os.path.exists(legacy_db + ext):
+            os.remove(legacy_db + ext)
+
+    try:
+        # Simulate pre-migration v1 schema with existing project data
+        conn = sqlite3.connect(legacy_db)
+        conn.execute("""
+            CREATE TABLE projects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_name TEXT NOT NULL,
+                project_name TEXT NOT NULL,
+                property_type TEXT NOT NULL,
+                location TEXT NOT NULL,
+                region_id TEXT DEFAULT 'GAR',
+                region_name TEXT DEFAULT 'Greater Accra',
+                mmda_id TEXT DEFAULT 'AMA',
+                mmda_name TEXT DEFAULT 'Accra Metropolitan Assembly',
+                gross_floor_area_m2 REAL DEFAULT 245.8,
+                units_count INTEGER DEFAULT 1,
+                construction_start TEXT DEFAULT '2026-11-30',
+                construction_completion TEXT DEFAULT '2027-05-30',
+                construction_duration_months INTEGER DEFAULT 6,
+                holding_period_months INTEGER DEFAULT 3,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        conn.execute("""
+            CREATE TABLE project_parameters (
+                project_id INTEGER PRIMARY KEY,
+                exchange_rate_ghs_usd REAL DEFAULT 16.0,
+                budget_exchange_rate REAL DEFAULT 16.0,
+                expected_selling_price_usd REAL DEFAULT 230000.0,
+                construction_cost_ghs REAL DEFAULT 1529876.25,
+                contingency_rate REAL DEFAULT 0.10,
+                land_acquisition_cost_ghs REAL DEFAULT 180000.0,
+                equity_contribution_ghs REAL DEFAULT 500000.0,
+                loan_amount_ghs REAL DEFAULT 845200.0,
+                loan_origination_fee_rate REAL DEFAULT 0.02,
+                sales_commission_rate REAL DEFAULT 0.05,
+                legal_and_closing_rate REAL DEFAULT 0.03,
+                marketing_cost_ghs REAL DEFAULT 25000.0,
+                statutory_permits_ghs REAL DEFAULT 45000.0,
+                professional_fees_ghs REAL DEFAULT 45000.0,
+                profit_tax_rate REAL DEFAULT 0.15,
+                annual_borrowing_rate REAL DEFAULT 0.25,
+                financing_structure TEXT DEFAULT 'B',
+                debt_financing_ratio REAL DEFAULT 0.65,
+                china_sourcing_enabled INTEGER DEFAULT 0,
+                painting_specification TEXT DEFAULT 'UPPER_MIDRANGE',
+                painting_rate_per_m2_ghs REAL DEFAULT 65.0,
+                utilities_specification TEXT DEFAULT 'STANDARD',
+                temporary_utilities_ghs REAL DEFAULT 25000.0,
+                permanent_utilities_ghs REAL DEFAULT 65000.0,
+                location_composite_factor REAL DEFAULT 1.000,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        conn.execute(
+            "INSERT INTO projects (id, client_name, project_name, property_type, location) "
+            "VALUES (1, 'Legacy Client', 'Legacy Villa', 'Villa', 'Accra');"
+        )
+        conn.execute("INSERT INTO project_parameters (project_id, expected_selling_price_usd) VALUES (1, 310000.0);")
+        conn.commit()
+        conn.close()
+
+        db = DatabaseEngine(db_path=legacy_db)
+        proj = db.get_project_inputs(1)
+        assert proj["client_name"] == "Legacy Client"
+        assert proj["expected_selling_price_usd"] == 310000.0
+
+        # Idempotent legacy JSON history import
+        legacy_json = os.path.join("backend", "data", "plan_boq_history.json")
+        if os.path.exists(legacy_json):
+            imported1 = db.import_legacy_history_json(legacy_json, project_id=1)
+            imported2 = db.import_legacy_history_json(legacy_json, project_id=1)
+            assert imported1 >= 2
+            assert imported2 == 0
+    finally:
+        for ext in ["", "-wal", "-shm"]:
+            if os.path.exists(legacy_db + ext):
+                try:
+                    os.remove(legacy_db + ext)
+                except OSError:
+                    pass
+
+
+def test_real_mysql_integration_opt_in():
+    """
+    Opt-in integration test against a real disposable MySQL server.
+    Runs ONLY when APATAIQ_TEST_MYSQL_URL is set and points to a *test* database.
+    """
+    mysql_url = os.environ.get("APATAIQ_TEST_MYSQL_URL", "").strip()
+    if not mysql_url:
+        pytest.skip("Set APATAIQ_TEST_MYSQL_URL (pointing to a disposable test MySQL database) to run live MySQL tests.")
+
+    cfg = parse_mysql_url(mysql_url)
+    assert "test" in cfg["database"].lower(), "APATAIQ_TEST_MYSQL_URL database name must contain 'test'."
+
+    db = DatabaseEngine(mysql_config=cfg, auto_init=True)
+    db.reset_test_database(confirm_disposable=True)
+    db.seed_demo_data(project_id=1)
+    status = db.get_database_status()
+    assert status["backend"] == "mysql"
+    assert status["table_counts"]["projects"] == 1
+    assert status["table_counts"]["boq_items"] >= 30
+
 
 
 

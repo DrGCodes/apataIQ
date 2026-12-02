@@ -66,11 +66,16 @@ class ProcurementAlert(BaseModel):
 
 
 class ProcurementEngine:
-    def __init__(self, exchange_rate: float = 16.0):
-        self.exchange_rate = exchange_rate
+    def __init__(self, exchange_rate: float = 16.0, db_engine: Optional[Any] = None, project_id: int = 1):
+        if exchange_rate is None or exchange_rate <= 0:
+            raise ValueError("exchange_rate must be positive.")
+        self.exchange_rate = float(exchange_rate)
+        self.db_engine = db_engine
+        self.project_id = project_id
 
-    def get_rfq_comparisons(self) -> List[RFQComparison]:
-        """Provide detailed 3-way supplier quotations across major procurement packages."""
+    @staticmethod
+    def default_seed_rfqs() -> List[RFQComparison]:
+        """Illustrative 3-way supplier quotation fixtures for initial demo seeding."""
         return [
             RFQComparison(
                 rfq_id="RFQ-2026-01",
@@ -191,9 +196,30 @@ class ProcurementEngine:
             )
         ]
 
-    def get_purchase_orders(self) -> List[PurchaseOrder]:
-        """Track committed and fulfilled purchase orders."""
-        fx = self.exchange_rate
+    def get_rfq_comparisons(self) -> List[RFQComparison]:
+        """Load 3-way supplier RFQs from database (or demo fixtures if running without DB)."""
+        if self.db_engine is not None:
+            rows = self.db_engine.list_rfqs(self.project_id)
+            return [
+                RFQComparison(
+                    rfq_id=r["rfq_id"],
+                    material_category=r["material_category"],
+                    item_description=r["item_description"],
+                    required_quantity=float(r["required_quantity"]),
+                    unit=r["unit"],
+                    suppliers=r.get("suppliers", []),
+                    recommended_supplier=r["recommended_supplier"],
+                    savings_ghs=float(r.get("savings_ghs") or 0.0),
+                    status=r.get("status") or "EVALUATED",
+                )
+                for r in rows
+            ]
+        return self.default_seed_rfqs()
+
+    @staticmethod
+    def default_seed_pos(exchange_rate: float = 16.0) -> List[PurchaseOrder]:
+        """Illustrative purchase order fixtures for initial demo seeding."""
+        fx = exchange_rate if exchange_rate > 0 else 16.0
         pos = [
             PurchaseOrder(
                 po_number="PO-2026-001",
@@ -254,8 +280,66 @@ class ProcurementEngine:
         ]
         return pos
 
+    def get_purchase_orders(self) -> List[PurchaseOrder]:
+        """Load committed and fulfilled purchase orders from database (or fixtures if no DB)."""
+        fx = self.exchange_rate
+        if self.db_engine is not None:
+            rows = self.db_engine.list_purchase_orders(self.project_id)
+            return [
+                PurchaseOrder(
+                    po_number=r["po_number"],
+                    supplier_name=r["supplier_name"],
+                    issue_date=r["issue_date"],
+                    expected_delivery_date=r["expected_delivery_date"],
+                    item_description=r["item_description"],
+                    quantity=float(r["quantity"]),
+                    unit=r["unit"],
+                    unit_price_ghs=float(r["unit_price_ghs"]),
+                    total_amount_ghs=float(r["total_amount_ghs"]),
+                    total_amount_usd=round(float(r["total_amount_ghs"]) / fx, 2),
+                    payment_terms=r["payment_terms"],
+                    status=r["status"],
+                )
+                for r in rows
+            ]
+        return self.default_seed_pos(exchange_rate=fx)
+
     def get_inventory_tracking(self) -> List[InventoryRecord]:
-        """Track on-site stock, consumption variance, and material wastage."""
+        """Derive on-site stock, consumption variance, and wastage from persisted transactions."""
+        if self.db_engine is not None:
+            rows = self.db_engine.get_derived_inventory(self.project_id)
+            records: List[InventoryRecord] = []
+            for r in rows:
+                received = float(r.get("total_received") or 0.0)
+                expected = float(r.get("expected_consumption") or 0.0)
+                actual = float(r.get("actual_consumption") or 0.0)
+                adj = float(r.get("adjustments") or 0.0)
+                remaining = round(received - actual + adj, 2)
+                reorder = float(r.get("reorder_level") or 0.0)
+                wastage_pct = round(((actual - expected) / expected) * 100.0, 2) if expected > 0 else 0.0
+                if wastage_pct > 8.0:
+                    w_status = "EXCESSIVE"
+                elif wastage_pct >= 5.0:
+                    w_status = "ELEVATED"
+                else:
+                    w_status = "NORMAL"
+                records.append(
+                    InventoryRecord(
+                        item_code=r["item_code"],
+                        material_name=r["material_name"],
+                        unit=r["unit"],
+                        total_received=round(received, 2),
+                        expected_consumption=round(expected, 2),
+                        actual_consumption=round(actual, 2),
+                        remaining_stock=remaining,
+                        reorder_level=reorder,
+                        reorder_alert=(remaining <= reorder),
+                        wastage_percentage=wastage_pct,
+                        wastage_status=w_status,
+                    )
+                )
+            return records
+
         return [
             InventoryRecord(
                 item_code="MAT-CEM",
@@ -266,7 +350,7 @@ class ProcurementEngine:
                 actual_consumption=322.0,
                 remaining_stock=78.0,
                 reorder_level=100.0,
-                reorder_alert=True,  # Below 100 bag safety threshold!
+                reorder_alert=True,
                 wastage_percentage=3.87,
                 wastage_status="NORMAL"
             ),
@@ -283,79 +367,65 @@ class ProcurementEngine:
                 wastage_percentage=3.43,
                 wastage_status="NORMAL"
             ),
-            InventoryRecord(
-                item_code="MAT-BLK",
-                material_name="150mm Sandcrete Blocks",
-                unit="nr",
-                total_received=2500.0,
-                expected_consumption=1800.0,
-                actual_consumption=1890.0,
-                remaining_stock=610.0,
-                reorder_level=500.0,
-                reorder_alert=False,
-                wastage_percentage=5.00,
-                wastage_status="ELEVATED"
-            ),
-            InventoryRecord(
-                item_code="MAT-SAND",
-                material_name="Sharp River Sand",
-                unit="m³",
-                total_received=60.0,
-                expected_consumption=42.0,
-                actual_consumption=44.5,
-                remaining_stock=15.5,
-                reorder_level=15.0,
-                reorder_alert=False,
-                wastage_percentage=5.95,
-                wastage_status="ELEVATED"
-            ),
-            InventoryRecord(
-                item_code="MAT-AGG",
-                material_name="Granite Chippings (3/4-inch)",
-                unit="m³",
-                total_received=45.0,
-                expected_consumption=32.0,
-                actual_consumption=33.0,
-                remaining_stock=12.0,
-                reorder_level=10.0,
-                reorder_alert=False,
-                wastage_percentage=3.12,
-                wastage_status="NORMAL"
-            )
         ]
 
     def get_procurement_alerts(self) -> List[ProcurementAlert]:
-        """Detect automated anomalies: reorders, consumption surges, duplicate checks."""
-        return [
-            ProcurementAlert(
-                alert_id="ALT-01",
-                severity="WARNING",
-                category="INVENTORY_REORDER",
-                message="Cement stock has dropped to 78 bags (below reorder threshold of 100 bags). Trigger next 400-bag dispatch before suspended slab casting.",
-                created_at="2026-11-28 09:15"
-            ),
-            ProcurementAlert(
-                alert_id="ALT-02",
-                severity="WARNING",
-                category="INVENTORY_REORDER",
-                message="Reinforcement steel stock on site (0.18 tonnes) insufficient for First Floor columns. Release PO-2026-005 for 6.8 tonnes Y12/Y16.",
-                created_at="2026-11-28 14:30"
-            ),
-            ProcurementAlert(
-                alert_id="ALT-03",
-                severity="INFO",
-                category="SAVINGS_CAPTURED",
-                message="RFQ 3-way competitive tender secured GHS 12,470 in procurement savings across Cement, Steel, and Roofing packages.",
-                created_at="2026-11-25 16:00"
-            ),
-            ProcurementAlert(
-                alert_id="ALT-04",
-                severity="INFO",
-                category="INVOICE_AUDIT",
-                message="Zero duplicate invoices detected across 8 processed vendor payment claims.",
-                created_at="2026-11-27 11:20"
+        """Derive procurement and inventory alerts dynamically from persisted inventory and RFQs."""
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+        alerts: List[ProcurementAlert] = []
+        idx = 1
+
+        for inv in self.get_inventory_tracking():
+            if inv.reorder_alert:
+                alerts.append(
+                    ProcurementAlert(
+                        alert_id=f"ALT-{idx:02d}",
+                        severity="WARNING" if inv.remaining_stock > 0 else "CRITICAL",
+                        category="INVENTORY_REORDER",
+                        message=f"{inv.material_name} stock is {inv.remaining_stock} {inv.unit} (at or below reorder threshold of {inv.reorder_level} {inv.unit}).",
+                        created_at=now_str,
+                    )
+                )
+                idx += 1
+            if inv.wastage_status in ("ELEVATED", "EXCESSIVE"):
+                alerts.append(
+                    ProcurementAlert(
+                        alert_id=f"ALT-{idx:02d}",
+                        severity="CRITICAL" if inv.wastage_status == "EXCESSIVE" else "WARNING",
+                        category="WASTAGE_THRESHOLD",
+                        message=f"{inv.material_name} wastage is {inv.wastage_percentage}% ({inv.wastage_status}). Expected {inv.expected_consumption} vs actual {inv.actual_consumption} {inv.unit}.",
+                        created_at=now_str,
+                    )
+                )
+                idx += 1
+
+        rfqs = self.get_rfq_comparisons()
+        total_savings = round(sum(r.savings_ghs for r in rfqs), 2)
+        if rfqs:
+            alerts.append(
+                ProcurementAlert(
+                    alert_id=f"ALT-{idx:02d}",
+                    severity="INFO",
+                    category="SAVINGS_CAPTURED",
+                    message=f"{len(rfqs)} RFQ package(s) evaluated with GHS {total_savings:,.2f} recorded savings vs highest quote.",
+                    created_at=now_str,
+                )
             )
-        ]
+            idx += 1
+
+        pos = self.get_purchase_orders()
+        po_nums = [p.po_number for p in pos]
+        if len(po_nums) == len(set(po_nums)):
+            alerts.append(
+                ProcurementAlert(
+                    alert_id=f"ALT-{idx:02d}",
+                    severity="INFO",
+                    category="PO_INTEGRITY",
+                    message=f"No duplicate PO numbers across {len(pos)} recorded purchase order(s).",
+                    created_at=now_str,
+                )
+            )
+        return alerts
 
     def get_china_sourcing_analysis(self) -> Dict[str, Any]:
         """Comprehensive comparative analysis of sourcing finishes & furnishings from China vs Greater Accra."""
@@ -471,6 +541,8 @@ class ProcurementEngine:
 
         return {
             "packages": packages,
+            "quote_status": "ESTIMATE",
+            "provenance_note": "Comparative China CIF vs Accra estimates based on benchmark FOB, freight, and ECOWAS duty assumptions unless replaced by stored supplier quotes.",
             "summary": {
                 "total_local_procurement_ghs": total_local_ghs,
                 "total_local_procurement_usd": round(total_local_ghs / fx, 2),

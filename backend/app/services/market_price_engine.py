@@ -12,18 +12,21 @@ Provides:
 """
 
 from typing import Dict, Any, List, Optional
-from datetime import datetime, date, timedelta
+from datetime import datetime, date
 from pydantic import BaseModel, Field
+
+VALID_PRICE_STATUSES = {"VERIFIED", "ESTIMATED", "PENDING_CONFIRMATION", "EXPIRED"}
 
 
 class PriceRecord(BaseModel):
     item_code: str
     material_name: str
-    specification: str
+    specification: str = ""
     category: str
     unit: str
     supplier: str
     location: str
+    currency: str = "GHS"
     min_market_price: float
     median_market_price: float
     max_market_price: float
@@ -33,20 +36,27 @@ class PriceRecord(BaseModel):
     transportation_cost: float = 0.0
     applicable_tax_rate: float = 0.0
     price_date: str = "2026-11-15"
-    source_url_or_ref: str = "2026 Greater Accra Supplier Quotation"
-    verification_status: str = "VERIFIED"  # VERIFIED, ESTIMATED, PENDING_CONFIRMATION
+    source_url_or_ref: str = "2026 Greater Accra Benchmark"
+    verification_status: str = "ESTIMATED"  # VERIFIED, ESTIMATED, PENDING_CONFIRMATION, EXPIRED
+    updated_at: Optional[str] = None
 
     @property
     def total_unit_rate(self) -> float:
-        return self.selected_procurement_price + self.labour_rate + self.equipment_rate + self.transportation_cost
+        return round(self.selected_procurement_price + self.labour_rate + self.equipment_rate + self.transportation_cost, 2)
+
+    def check_is_stale(self, freshness_days: int = 30, reference_date: Optional[date] = None) -> bool:
+        if self.verification_status == "EXPIRED":
+            return True
+        try:
+            pdate = datetime.strptime(self.price_date, "%Y-%m-%d").date()
+            ref = reference_date or date.today()
+            return (ref - pdate).days > freshness_days
+        except Exception:
+            return True
 
     @property
     def is_stale(self) -> bool:
-        try:
-            pdate = datetime.strptime(self.price_date, "%Y-%m-%d").date()
-            return (date.today() - pdate).days > 30
-        except Exception:
-            return False
+        return self.check_is_stale()
 
 
 # Curated 2026 Greater Accra Market Price Database
@@ -596,32 +606,134 @@ HISTORICAL_PRICE_TRENDS = [
 
 
 class MarketPriceEngine:
-    def __init__(self, custom_records: Optional[List[Dict[str, Any]]] = None):
+    def __init__(
+        self,
+        db_engine: Optional[Any] = None,
+        project_id: int = 1,
+        custom_records: Optional[List[Dict[str, Any]]] = None,
+        freshness_days: int = 30,
+    ):
+        self.db_engine = db_engine
+        self.project_id = project_id
+        self.freshness_days = max(1, freshness_days)
         self.records: Dict[str, PriceRecord] = {}
-        raw_list = custom_records or GHANA_MARKET_DATABASE
-        for item in raw_list:
-            rec = PriceRecord(**item)
-            self.records[rec.item_code] = rec
+        if self.db_engine is None:
+            raw_list = custom_records if custom_records is not None else self.default_seed_records()
+            for item in raw_list:
+                rec = PriceRecord(**item)
+                self.records[rec.item_code] = rec
+
+    @staticmethod
+    def default_seed_records() -> List[Dict[str, Any]]:
+        """Return illustrative benchmark records clearly labeled as ESTIMATED until verified."""
+        out = []
+        for item in GHANA_MARKET_DATABASE:
+            copy = dict(item)
+            copy["verification_status"] = "ESTIMATED"
+            out.append(copy)
+        return out
+
+    @staticmethod
+    def default_seed_trends() -> List[Dict[str, Any]]:
+        return [dict(t) for t in HISTORICAL_PRICE_TRENDS]
+
+    @staticmethod
+    def _row_to_record(row: Dict[str, Any]) -> PriceRecord:
+        code = row.get("item_code") or f"MAT-{row.get('id', 0)}"
+        return PriceRecord(
+            item_code=code,
+            material_name=row["material_name"],
+            specification=row.get("specification") or "",
+            category=row["category"],
+            unit=row["unit"],
+            supplier=row["supplier"],
+            location=row["location"],
+            currency=row.get("currency") or "GHS",
+            min_market_price=float(row["min_price"]),
+            median_market_price=float(row["median_price"]),
+            max_market_price=float(row["max_price"]),
+            selected_procurement_price=float(row["selected_price"]),
+            labour_rate=float(row.get("labour_rate") or 0.0),
+            equipment_rate=float(row.get("equipment_rate") or 0.0),
+            transportation_cost=float(row.get("transport_cost") or 0.0),
+            applicable_tax_rate=float(row.get("applicable_tax_rate") or 0.0),
+            price_date=row.get("last_verified_date") or "",
+            source_url_or_ref=row.get("source_url_or_ref") or "Database Record",
+            verification_status=row.get("verification_status") or "ESTIMATED",
+            updated_at=row.get("updated_at"),
+        )
+
+    @staticmethod
+    def _record_to_db_dict(rec: PriceRecord) -> Dict[str, Any]:
+        return {
+            "item_code": rec.item_code,
+            "material_name": rec.material_name,
+            "category": rec.category,
+            "specification": rec.specification,
+            "supplier": rec.supplier,
+            "location": rec.location,
+            "region_id": "GAR",
+            "unit": rec.unit,
+            "currency": rec.currency,
+            "min_price": rec.min_market_price,
+            "median_price": rec.median_market_price,
+            "max_price": rec.max_market_price,
+            "selected_price": rec.selected_procurement_price,
+            "labour_rate": rec.labour_rate,
+            "equipment_rate": rec.equipment_rate,
+            "transport_cost": rec.transportation_cost,
+            "applicable_tax_rate": rec.applicable_tax_rate,
+            "last_verified_date": rec.price_date,
+            "source_url_or_ref": rec.source_url_or_ref,
+            "verification_status": rec.verification_status,
+        }
 
     def get_price(self, item_code: str) -> Optional[PriceRecord]:
+        if self.db_engine is not None:
+            row = self.db_engine.get_market_price(self.project_id, item_code)
+            return self._row_to_record(row) if row else None
         return self.records.get(item_code)
 
     def list_all_prices(self) -> List[Dict[str, Any]]:
+        if self.db_engine is not None:
+            recs = [self._row_to_record(r) for r in self.db_engine.list_market_prices(self.project_id)]
+        else:
+            recs = list(self.records.values())
         result = []
-        for rec in self.records.values():
+        for rec in recs:
             d = rec.model_dump()
             d["total_unit_rate"] = rec.total_unit_rate
-            d["is_stale"] = rec.is_stale
+            d["is_stale"] = rec.check_is_stale(freshness_days=self.freshness_days)
             result.append(d)
         return result
 
     def update_price(self, item_code: str, updates: Dict[str, Any]) -> PriceRecord:
-        if item_code in self.records:
-            cur = self.records[item_code].model_dump()
-            cur.update(updates)
-            self.records[item_code] = PriceRecord(**cur)
-            return self.records[item_code]
-        raise ValueError(f"Item code {item_code} not found in market registry.")
+        existing = self.get_price(item_code)
+        if existing is None:
+            raise ValueError(f"Item code {item_code!r} not found in market registry for project {self.project_id}.")
+
+        cur = existing.model_dump()
+        for k, v in updates.items():
+            if v is not None and k in cur:
+                cur[k] = v
+
+        if float(cur["selected_procurement_price"]) <= 0:
+            raise ValueError("selected_procurement_price must be greater than 0.")
+        status = str(cur.get("verification_status") or "ESTIMATED").upper()
+        if status not in VALID_PRICE_STATUSES:
+            raise ValueError(f"Invalid verification_status {status!r}. Allowed: {sorted(VALID_PRICE_STATUSES)}")
+        cur["verification_status"] = status
+        if not updates.get("price_date"):
+            cur["price_date"] = date.today().isoformat()
+
+        updated_rec = PriceRecord(**cur)
+        if self.db_engine is not None:
+            saved_row = self.db_engine.upsert_market_price(self.project_id, self._record_to_db_dict(updated_rec))
+            return self._row_to_record(saved_row)
+        self.records[item_code] = updated_rec
+        return updated_rec
 
     def get_historical_trends(self) -> List[Dict[str, Any]]:
+        if self.db_engine is not None:
+            return self.db_engine.list_market_price_history(self.project_id)
         return HISTORICAL_PRICE_TRENDS

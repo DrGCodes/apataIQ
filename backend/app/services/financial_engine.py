@@ -85,6 +85,62 @@ class ProjectFinancialInputs:
     temporary_utilities_ghs: float = 25_000.0              # Site water tankers & temporary ECG connection
     permanent_utilities_ghs: float = 80_000.0              # GWCL meter, ECG 3-phase meter, septic infrastructure
     
+    # Currency metadata
+    exchange_rate_source: str = "Project Baseline Reference"
+    exchange_rate_effective_date: str = "2026-11-20"
+    input_quality: Dict[str, str] = field(default_factory=dict)  # CONFIRMED, ESTIMATED, MISSING
+
+    def validate_ranges(self):
+        """Reject invalid or out-of-range numeric inputs instead of silently substituting defaults."""
+        if self.exchange_rate_ghs_usd is None or self.exchange_rate_ghs_usd <= 0:
+            raise ValueError("exchange_rate_ghs_usd must be positive.")
+        if self.units_count is None or self.units_count < 1:
+            raise ValueError("units_count must be at least 1.")
+        if self.gross_floor_area_m2 is None or self.gross_floor_area_m2 <= 0:
+            raise ValueError("gross_floor_area_m2 must be positive.")
+        if self.construction_duration_months is None or self.construction_duration_months < 1:
+            raise ValueError("construction_duration_months must be at least 1.")
+        if self.holding_period_months is None or self.holding_period_months < 0:
+            raise ValueError("holding_period_months cannot be negative.")
+        if not (0.0 <= self.contingency_rate <= 1.0):
+            raise ValueError("contingency_rate must be between 0.0 and 1.0.")
+        if not (0.0 <= self.profit_tax_rate <= 1.0):
+            raise ValueError("profit_tax_rate must be between 0.0 and 1.0.")
+        if not (0.0 <= self.sales_commission_rate < 1.0):
+            raise ValueError("sales_commission_rate must be in [0.0, 1.0).")
+        if not (0.0 <= self.legal_and_closing_rate < 1.0):
+            raise ValueError("legal_and_closing_rate must be in [0.0, 1.0).")
+        if (self.sales_commission_rate + self.legal_and_closing_rate) >= 1.0:
+            raise ValueError("Combined sales_commission_rate and legal_and_closing_rate must be < 1.0.")
+        if not (0.0 <= self.debt_financing_ratio <= 1.0):
+            raise ValueError("debt_financing_ratio must be between 0.0 and 1.0.")
+        if self.annual_borrowing_rate < 0:
+            raise ValueError("annual_borrowing_rate cannot be negative.")
+        if self.construction_cost_ghs is None or self.construction_cost_ghs <= 0:
+            raise ValueError("construction_cost_ghs must be positive.")
+        if self.expected_selling_price_usd is None or self.expected_selling_price_usd <= 0:
+            raise ValueError("expected_selling_price_usd must be positive.")
+
+    def get_input_quality_map(self) -> Dict[str, str]:
+        """Classify each key financial input as CONFIRMED, ESTIMATED, or MISSING."""
+        quality = dict(self.input_quality) if self.input_quality else {}
+        defaults = {
+            "exchange_rate_ghs_usd": "ESTIMATED",
+            "expected_selling_price_usd": "ESTIMATED",
+            "construction_cost_ghs": "ESTIMATED",
+            "land_acquisition_cost_ghs": "MISSING" if self.land_acquisition_cost_ghs is None else "ESTIMATED",
+            "equity_contribution_ghs": "MISSING" if self.equity_contribution_ghs is None else "ESTIMATED",
+            "loan_amount_ghs": "MISSING" if self.loan_amount_ghs is None else "ESTIMATED",
+            "statutory_permits_ghs": "ESTIMATED",
+            "professional_fees_ghs": "ESTIMATED",
+        }
+        for k, v in defaults.items():
+            if k not in quality:
+                quality[k] = v
+            if getattr(self, k, None) is None:
+                quality[k] = "MISSING"
+        return quality
+
     def validate_inputs(self) -> List[Dict[str, str]]:
         """Identify missing or unverified inputs without treating them as confirmed zero."""
         flags = []
@@ -92,13 +148,13 @@ class ProjectFinancialInputs:
             flags.append({
                 "field": "land_acquisition_cost_ghs",
                 "severity": "WARNING",
-                "message": "Land acquisition cost is unverified. Project profitability cannot be definitively confirmed."
+                "message": "Land acquisition cost is missing/unverified (not assumed to be zero). Profitability is provisional until land cost is provided."
             })
         if self.equity_contribution_ghs is None and self.loan_amount_ghs is None:
             flags.append({
                 "field": "capital_structure",
                 "severity": "WARNING",
-                "message": "Neither equity nor loan amount is confirmed. Defaulting to 35% equity / 65% debt split."
+                "message": "Neither equity nor loan amount is confirmed. Modeling capital split from debt_financing_ratio assumption."
             })
         if self.construction_cost_ghs <= 0:
             flags.append({
@@ -157,22 +213,22 @@ class FinancialEngine:
 
     def compute_all(self) -> Dict[str, Any]:
         """Comprehensive deterministic financial evaluation in GHS and USD."""
+        self.inputs.validate_ranges()
         fx = self.inputs.exchange_rate_ghs_usd
-        if fx <= 0:
-            fx = 16.00
-        
+
         # 1. Base Project Metrics
         units = self.inputs.units_count
         selling_price_usd_total = self.inputs.expected_selling_price_usd * units
         selling_price_ghs_total = selling_price_usd_total * fx
-        
+
         # Direct Construction & Contingency
         direct_construction_cost_ghs = self.inputs.construction_cost_ghs * units
         contingency_ghs = direct_construction_cost_ghs * self.inputs.contingency_rate
         total_construction_budget_ghs = direct_construction_cost_ghs + contingency_ghs
-        
-        # Land & Soft Costs
-        land_cost_ghs = (self.inputs.land_acquisition_cost_ghs or 0.0) * units
+
+        # Land & Soft Costs (keep None distinguishable from confirmed zero)
+        land_missing = self.inputs.land_acquisition_cost_ghs is None
+        land_cost_ghs = 0.0 if land_missing else (self.inputs.land_acquisition_cost_ghs * units)
         prof_fees_ghs = self.inputs.professional_fees_ghs * units
         permits_ghs = self.inputs.statutory_permits_ghs * units
         marketing_ghs = self.inputs.marketing_cost_ghs * units
@@ -267,7 +323,13 @@ class FinancialEngine:
         cost_per_sqft_ghs = total_construction_budget_ghs / total_gfa_sqft
         cost_per_sqft_usd = cost_per_sqft_ghs / fx
         
+        missing_required = ["land_acquisition_cost_ghs"] if land_missing else []
+        input_quality = self.inputs.get_input_quality_map()
+
         return {
+            "is_provisional_incomplete": land_missing,
+            "missing_required_inputs": missing_required,
+            "input_quality": input_quality,
             "summary": {
                 "project_name": self.inputs.project_name,
                 "client": self.inputs.client_name,
@@ -281,6 +343,8 @@ class FinancialEngine:
                 "holding_period_months": self.inputs.holding_period_months,
                 "exchange_rate": fx,
                 "budget_exchange_rate": self.inputs.budget_exchange_rate,
+                "exchange_rate_source": self.inputs.exchange_rate_source,
+                "exchange_rate_effective_date": self.inputs.exchange_rate_effective_date,
             },
             "costs": {
                 "direct_construction_cost_ghs": direct_construction_cost_ghs,
@@ -289,8 +353,8 @@ class FinancialEngine:
                 "contingency_usd": contingency_ghs / fx,
                 "total_construction_budget_ghs": total_construction_budget_ghs,
                 "total_construction_budget_usd": total_construction_budget_ghs / fx,
-                "land_acquisition_cost_ghs": land_cost_ghs,
-                "land_acquisition_cost_usd": land_cost_ghs / fx,
+                "land_acquisition_cost_ghs": None if land_missing else land_cost_ghs,
+                "land_acquisition_cost_usd": None if land_missing else (land_cost_ghs / fx),
                 "professional_fees_ghs": prof_fees_ghs,
                 "professional_fees_usd": prof_fees_ghs / fx,
                 "statutory_permits_ghs": permits_ghs,
@@ -755,7 +819,9 @@ class FinancialEngine:
         
         original_ratio = self.inputs.debt_financing_ratio
         original_rate = self.inputs.annual_borrowing_rate
-        
+        original_loan = self.inputs.loan_amount_ghs
+        original_equity = self.inputs.equity_contribution_ghs
+
         for r in rates:
             row_roe = []
             self.inputs.annual_borrowing_rate = r
@@ -766,9 +832,11 @@ class FinancialEngine:
                 res = self.compute_all()
                 row_roe.append(round(res["revenue_profitability"]["roe"] * 100, 2))
             matrix_debt_roe.append(row_roe)
-            
+
         self.inputs.debt_financing_ratio = original_ratio
         self.inputs.annual_borrowing_rate = original_rate
+        self.inputs.loan_amount_ghs = original_loan
+        self.inputs.equity_contribution_ghs = original_equity
         
         # Exchange rate sensitivity (-20%, -10%, Base, +10%, +20%)
         fx_multipliers = [0.80, 0.90, 1.00, 1.10, 1.20]

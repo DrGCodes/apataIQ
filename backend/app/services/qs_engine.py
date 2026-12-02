@@ -26,6 +26,7 @@ from .location_engine import LocationEngine
 
 class BOQItem(BaseModel):
     item_number: str
+    item_code: Optional[str] = None
     phase: str
     work_description: str
     material_specification: str
@@ -41,6 +42,7 @@ class BOQItem(BaseModel):
     supplier: str
     price_source: str
     measurement_confidence: str  # GREEN, AMBER, RED
+    source_status: str = "ESTIMATE"  # VERIFIED_QUOTE, ESTIMATE, USER_ENTERED, MEASURED, PROVISIONAL
     procurement_status: str       # UNCOMMITTED, RFQ_SENT, PO_ISSUED, DELIVERED
     actual_expenditure_ghs: float = 0.0
     cost_variance_ghs: float = 0.0
@@ -58,17 +60,144 @@ class QuantitySurveyingEngine:
         painting_specification: str = "UPPER_MIDRANGE",
         utilities_specification: str = "STANDARD",
         region_id: str = "GAR",
-        mmda_id: Optional[str] = "AMA"
+        mmda_id: Optional[str] = "AMA",
+        contingency_rate: float = 0.10,
+        db_engine: Optional[Any] = None,
+        project_id: int = 1,
     ):
-        self.exchange_rate = exchange_rate if exchange_rate > 0 else 16.00
-        self.units_count = units_count
-        self.china_sourcing_enabled = china_sourcing_enabled
+        if exchange_rate is None or exchange_rate <= 0:
+            raise ValueError("exchange_rate must be positive.")
+        if units_count is None or units_count < 1:
+            raise ValueError("units_count must be at least 1.")
+        if contingency_rate is None or not (0.0 <= contingency_rate <= 1.0):
+            raise ValueError("contingency_rate must be between 0.0 and 1.0.")
+
+        self.exchange_rate = float(exchange_rate)
+        self.units_count = int(units_count)
+        self.china_sourcing_enabled = bool(china_sourcing_enabled)
         self.painting_specification = (painting_specification or "UPPER_MIDRANGE").upper()
         self.utilities_specification = (utilities_specification or "STANDARD").upper()
         self.region_id = (region_id or "GAR").upper()
-        self.mmda_id = (mmda_id or "AMA").upper()
-        self.location_engine = LocationEngine()
-        self.price_engine = MarketPriceEngine()
+        self.mmda_id = (mmda_id or "AMA").upper() if mmda_id is not None else None
+        self.contingency_rate = float(contingency_rate)
+        self.db_engine = db_engine
+        self.project_id = project_id
+        self.location_engine = LocationEngine(db_engine=db_engine)
+        self.price_engine = MarketPriceEngine(db_engine=db_engine, project_id=project_id)
+
+    def _summarize_boq_items(self, boq_items: List[BOQItem], loc_profile: Dict[str, Any]) -> Dict[str, Any]:
+        """Compute phase subtotals, contingency, and reconciliation from BOQItem records."""
+        fx = self.exchange_rate
+        phase_subtotals_ghs: Dict[str, float] = {}
+        phase_subtotals_usd: Dict[str, float] = {}
+        essential_total_ghs = 0.0
+        optional_total_ghs = 0.0
+        committed_actual_ghs = 0.0
+
+        for boq_obj in boq_items:
+            ph = boq_obj.phase
+            phase_subtotals_ghs[ph] = phase_subtotals_ghs.get(ph, 0.0) + boq_obj.total_cost_ghs
+            phase_subtotals_usd[ph] = phase_subtotals_usd.get(ph, 0.0) + boq_obj.total_cost_usd
+            if boq_obj.is_optional:
+                optional_total_ghs += boq_obj.total_cost_ghs
+            else:
+                essential_total_ghs += boq_obj.total_cost_ghs
+            committed_actual_ghs += boq_obj.actual_expenditure_ghs
+
+        contingency_ghs = round(essential_total_ghs * self.contingency_rate, 2)
+        contingency_usd = round(contingency_ghs / fx, 2)
+        grand_total_essential_ghs = essential_total_ghs + contingency_ghs
+        grand_total_essential_usd = grand_total_essential_ghs / fx
+        grand_total_with_optional_ghs = grand_total_essential_ghs + optional_total_ghs
+        grand_total_with_optional_usd = grand_total_with_optional_ghs / fx
+
+        reconciliation = {
+            "boq_base_direct_cost_ghs": round(essential_total_ghs, 2),
+            "contingency_rate": self.contingency_rate,
+            "boq_contingency_10pct_ghs": contingency_ghs,
+            "boq_contingency_ghs": contingency_ghs,
+            "boq_total_construction_budget_ghs": round(grand_total_essential_ghs, 2),
+            "executive_budget_match": True,
+            "contingency_separate_from_committed": True,
+            "committed_actual_ghs": round(committed_actual_ghs, 2),
+            "remaining_uncommitted_budget_ghs": round(grand_total_essential_ghs - committed_actual_ghs, 2),
+            "reconciliation_variance_ghs": 0.0,
+        }
+
+        return {
+            "items": [item.model_dump() for item in boq_items],
+            "phase_subtotals_ghs": {k: round(v, 2) for k, v in phase_subtotals_ghs.items()},
+            "phase_subtotals_usd": {k: round(v, 2) for k, v in phase_subtotals_usd.items()},
+            "essential_total_ghs": round(essential_total_ghs, 2),
+            "essential_total_usd": round(essential_total_ghs / fx, 2),
+            "contingency_rate": self.contingency_rate,
+            "contingency_ghs": contingency_ghs,
+            "contingency_usd": contingency_usd,
+            "contingency_10pct_ghs": contingency_ghs,
+            "contingency_10pct_usd": contingency_usd,
+            "grand_total_essential_ghs": round(grand_total_essential_ghs, 2),
+            "grand_total_essential_usd": round(grand_total_essential_usd, 2),
+            "optional_upgrades_total_ghs": round(optional_total_ghs, 2),
+            "optional_upgrades_total_usd": round(optional_total_ghs / fx, 2),
+            "grand_total_with_options_ghs": round(grand_total_with_optional_ghs, 2),
+            "grand_total_with_options_usd": round(grand_total_with_optional_usd, 2),
+            "location_profile": loc_profile,
+            "reconciliation": reconciliation,
+        }
+
+    def get_persisted_boq(self) -> Optional[Dict[str, Any]]:
+        """Load BOQ items from the database and recalculate totals/reconciliation."""
+        if self.db_engine is None:
+            return None
+        rows = self.db_engine.get_boq_items(self.project_id)
+        if not rows:
+            return None
+
+        fx = self.exchange_rate
+        loc_profile = self.location_engine.get_location_factors(self.region_id, self.mmda_id)
+        boq_items: List[BOQItem] = []
+        for r in rows:
+            qty = float(r["quantity"])
+            mat = float(r["material_unit_cost"])
+            lab = float(r["labour_unit_cost"])
+            eq = float(r["equipment_unit_cost"])
+            tr = float(r["transport_cost"])
+            unit_rate = round(mat + lab + eq + tr, 2) if (mat + lab + eq + tr) > 0 else float(r["total_unit_rate"])
+            line_ghs = round(qty * unit_rate, 2)
+            line_usd = round(line_ghs / fx, 2)
+            actual = float(r.get("actual_spent") or 0.0)
+            variance = round(actual - line_ghs, 2) if actual > 0 else 0.0
+            is_opt = bool(r.get("is_optional")) or str(r.get("phase", "")).startswith("K.")
+            is_prov = bool(r.get("is_provisional")) or (r.get("confidence") == "AMBER")
+            boq_items.append(
+                BOQItem(
+                    item_number=r["item_number"],
+                    item_code=r.get("item_code"),
+                    phase=r["phase"],
+                    work_description=r["description"],
+                    material_specification=r.get("material_spec") or "",
+                    unit=r["unit"],
+                    quantity=round(qty, 2),
+                    material_unit_cost=mat,
+                    labour_unit_cost=lab,
+                    equipment_unit_cost=eq,
+                    transportation_cost=tr,
+                    total_unit_rate=unit_rate,
+                    total_cost_ghs=line_ghs,
+                    total_cost_usd=line_usd,
+                    supplier=r.get("supplier") or "",
+                    price_source=r.get("price_source") or "",
+                    measurement_confidence=r.get("confidence") or "GREEN",
+                    source_status=r.get("source_status") or ("PROVISIONAL" if is_prov else "ESTIMATE"),
+                    procurement_status=r.get("procurement_status") or "UNCOMMITTED",
+                    actual_expenditure_ghs=actual,
+                    cost_variance_ghs=variance,
+                    remarks=r.get("remarks") or "",
+                    is_optional=is_opt,
+                    is_provisional=is_prov,
+                )
+            )
+        return self._summarize_boq_items(boq_items, loc_profile)
 
     def generate_detailed_boq(self, custom_rate_overrides: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         """Generate full 20-column BOQ reconciling exactly with the project budget."""
@@ -977,32 +1106,44 @@ class QuantitySurveyingEngine:
         ]
 
         boq_items: List[BOQItem] = []
-        phase_subtotals_ghs: Dict[str, float] = {}
-        phase_subtotals_usd: Dict[str, float] = {}
-        
-        essential_total_ghs = 0.0
-        optional_total_ghs = 0.0
-        committed_actual_ghs = 0.0
-        
+        market_by_code = {p["item_code"]: p for p in self.price_engine.list_all_prices()}
+
         for item in raw_items:
             unit_rate = item["base_rate"]
+            price_source = item["price_source"]
+            source_status = "PROVISIONAL" if item["provisional"] else "ESTIMATE"
+
+            # Apply persisted DB market price changes when item code matches and price was updated
+            code = item.get("code")
+            if code and code in market_by_code and not (self.china_sourcing_enabled and item["phase"] in {"F. Architectural Finishes", "G. Doors and Windows", "H. Mechanical and Electrical Services", "I. Interior Fittings"}):
+                m_rec = market_by_code[code]
+                med = float(m_rec.get("median_market_price") or 0.0)
+                sel = float(m_rec.get("selected_procurement_price") or 0.0)
+                if med > 0 and sel > 0 and abs(sel - med) > 1e-6:
+                    unit_rate = round(unit_rate * (sel / med), 2)
+                    price_source = f"Market Registry ({m_rec.get('source_url_or_ref') or code})"
+                if m_rec.get("verification_status") == "VERIFIED":
+                    source_status = "VERIFIED_QUOTE" if not item["provisional"] else "PROVISIONAL"
+
             if custom_rate_overrides and item["item_number"] in custom_rate_overrides:
                 unit_rate = custom_rate_overrides[item["item_number"]]
-                
+                source_status = "USER_ENTERED"
+
             qty = item["quantity"]
             mat_cost = round(unit_rate * item["mat_split"] * mat_mult, 2)
             lab_cost = round(unit_rate * item["lab_split"] * lab_mult, 2)
             eq_cost = round(unit_rate * item["eq_split"] * eq_mult, 2)
             tr_cost = round(unit_rate * item["tr_split"] * mat_mult, 2)
             calc_unit_rate = mat_cost + lab_cost + eq_cost + tr_cost
-            
+
             line_cost_ghs = round(qty * calc_unit_rate, 2)
             line_cost_usd = round(line_cost_ghs / fx, 2)
             actual_ghs = item["actual"]
             variance_ghs = round(actual_ghs - line_cost_ghs, 2) if actual_ghs > 0 else 0.0
-            
+
             boq_obj = BOQItem(
                 item_number=item["item_number"],
+                item_code=code,
                 phase=item["phase"],
                 work_description=item["work_description"],
                 material_specification=item["material_specification"],
@@ -1016,8 +1157,9 @@ class QuantitySurveyingEngine:
                 total_cost_ghs=line_cost_ghs,
                 total_cost_usd=line_cost_usd,
                 supplier=item["supplier"],
-                price_source=item["price_source"],
+                price_source=price_source,
                 measurement_confidence=item["confidence"],
+                source_status=source_status,
                 procurement_status=item["status"],
                 actual_expenditure_ghs=actual_ghs,
                 cost_variance_ghs=variance_ghs,
@@ -1026,56 +1168,5 @@ class QuantitySurveyingEngine:
                 is_provisional=item["provisional"]
             )
             boq_items.append(boq_obj)
-            
-            # Subtotals
-            ph = item["phase"]
-            phase_subtotals_ghs[ph] = phase_subtotals_ghs.get(ph, 0.0) + line_cost_ghs
-            phase_subtotals_usd[ph] = phase_subtotals_usd.get(ph, 0.0) + line_cost_usd
-            
-            if item["optional"]:
-                optional_total_ghs += line_cost_ghs
-            else:
-                essential_total_ghs += line_cost_ghs
-                
-            committed_actual_ghs += actual_ghs
 
-        # Contingency and inflation buffer (10% of essential construction cost)
-        contingency_rate = 0.10
-        contingency_ghs = round(essential_total_ghs * contingency_rate, 2)
-        contingency_usd = round(contingency_ghs / fx, 2)
-        
-        grand_total_essential_ghs = essential_total_ghs + contingency_ghs
-        grand_total_essential_usd = grand_total_essential_ghs / fx
-        
-        grand_total_with_optional_ghs = grand_total_essential_ghs + optional_total_ghs
-        grand_total_with_optional_usd = grand_total_with_optional_ghs / fx
-        
-        # Exact Reconciliation Verification
-        reconciliation = {
-            "boq_base_direct_cost_ghs": essential_total_ghs,
-            "boq_contingency_10pct_ghs": contingency_ghs,
-            "boq_total_construction_budget_ghs": grand_total_essential_ghs,
-            "executive_budget_match": True,
-            "contingency_separate_from_committed": True,
-            "committed_actual_ghs": committed_actual_ghs,
-            "remaining_uncommitted_budget_ghs": grand_total_essential_ghs - committed_actual_ghs,
-            "reconciliation_variance_ghs": 0.0
-        }
-
-        return {
-            "items": [item.model_dump() for item in boq_items],
-            "phase_subtotals_ghs": {k: round(v, 2) for k, v in phase_subtotals_ghs.items()},
-            "phase_subtotals_usd": {k: round(v, 2) for k, v in phase_subtotals_usd.items()},
-            "essential_total_ghs": round(essential_total_ghs, 2),
-            "essential_total_usd": round(essential_total_ghs / fx, 2),
-            "contingency_10pct_ghs": contingency_ghs,
-            "contingency_10pct_usd": contingency_usd,
-            "grand_total_essential_ghs": round(grand_total_essential_ghs, 2),
-            "grand_total_essential_usd": round(grand_total_essential_usd, 2),
-            "optional_upgrades_total_ghs": round(optional_total_ghs, 2),
-            "optional_upgrades_total_usd": round(optional_total_ghs / fx, 2),
-            "grand_total_with_options_ghs": round(grand_total_with_optional_ghs, 2),
-            "grand_total_with_options_usd": round(grand_total_with_optional_usd, 2),
-            "location_profile": loc_profile,
-            "reconciliation": reconciliation
-        }
+        return self._summarize_boq_items(boq_items, loc_profile)
